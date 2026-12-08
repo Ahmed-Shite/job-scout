@@ -1,6 +1,10 @@
 .git
 .github
+.claude/
 .venv
+.cache/
+dist/
+reports/
 __pycache__/
 *.py[cod]
 .mypy_cache/
@@ -26,6 +30,7 @@ docs/
 
 # Private profiles never enter the image; only the example does.
 profiles/*
+**/profiles/*
 !profiles/_example
 profiles/_example/.env
 profiles/_example/data

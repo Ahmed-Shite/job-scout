@@ -88,6 +88,7 @@ the public names with exact signatures. Anything not listed is private
 | `storage.py` | SQLite implementation of `Storage` | `SCHEMA_VERSION: int = 1`; `class SQLiteStorage` (implements `interfaces.Storage`): `__init__(self, db_path: Path \| str) -> None` (creates parent dir + schema; `":memory:"` allowed), `__enter__`, `__exit__`, plus every `Storage` method | WP1 |
 | `llm/__init__.py` | Provider factory | `get_provider(settings: Settings) -> LLMProvider` | WP2 |
 | `llm/litellm_provider.py` | Real providers through LiteLLM | `class LiteLLMProvider`: `__init__(self, settings: Settings, *, timeout_s: float = 60.0, num_retries: int = 2) -> None`; `name`, `model` properties; `complete(self, system: str, user: str, *, json_mode: bool = False) -> LLMResponse` | WP2 |
+| `llm/claude_cli_provider.py` | Local Claude Code CLI, headless (`claude -p`), uses the user's Claude plan, no API key. One process per call; prompt via stdin; tools, MCP, settings and skills off; empty temp cwd; minimal env; cost 0.0 (plan usage). Failures -> `LLMError` (missing binary and login problems are `fatal`) | `class ClaudeCliProvider`: `__init__(self, settings: Settings, *, timeout_s: float = 180.0) -> None`; `name` (= `"claude-cli"`), `model`; `complete(...)` as above; helpers `find_claude_binary`, `claude_cli_version`, `build_env` | WP2 |
 | `llm/mock_provider.py` | Deterministic offline provider | `class MockProvider`: `__init__(self, model: str = "mock/deterministic") -> None`; `name` (= `"mock"`), `model`; `calls: int`; `complete(...)` as above | WP2 |
 | `llm/cost.py` | Token and cost accounting | `estimate_cost_usd(model: str, usage: TokenUsage) -> float \| None`; `class UsageTracker`: `record(self, response: LLMResponse) -> None`, `record_cache_hit(self) -> None`, attributes `calls: int`, `cache_hits: int`, `usage: TokenUsage`, property `cost_usd -> float \| None`, `summary_line(self, model: str) -> str` | WP2 |
 | `llm/cache.py` | Persistent AI score cache | `class ScoreCache`: `__init__(self, db_path: Path \| str) -> None`; `get(self, key: CacheKey) -> ScoreResult \| None`; `put(self, key: CacheKey, result: ScoreResult, usage: TokenUsage) -> None`; `close(self) -> None`; `__enter__`/`__exit__` | WP2 |
@@ -358,7 +359,9 @@ full traceback)`; the traceback is shown only with `-v`.
 ### 3.3 `doctor` checks
 
 Python >= 3.11; core deps import (typer, pydantic, httpx, jinja2, yaml,
-dotenv, bs4); `litellm` importable when provider != mock (fail) else warn;
+dotenv, bs4); `litellm` importable when provider is not mock or claude-cli (fail) else warn;
+for provider `claude-cli` the `claude` binary is found (fail if not) and its
+`--version` is shown (login is only tested by `--check-llm`);
 `jobspy` importable (warn: "install with `uv sync --extra jobspy`"); sqlite3
 version; profiles root exists; each requested profile (or all) loads, `cv.md`
 non-empty; `.env` parses, provider known, API key **present** (never printed;
@@ -682,7 +685,7 @@ the `api_key=` argument, not via the environment.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `JOB_SCOUT_PROVIDER` | `mock` | `mock`, `anthropic`, `openai`, `gemini`, `openrouter`, `ollama`. Unset -> `mock` (free, offline) with an info log |
+| `JOB_SCOUT_PROVIDER` | `mock` | `mock`, `anthropic`, `openai`, `gemini`, `openrouter`, `ollama`, `claude-cli`. Unset -> `mock` (free, offline) with an info log |
 | `JOB_SCOUT_MODEL` | `DEFAULT_MODELS[provider]` | LiteLLM model string, e.g. `anthropic/claude-haiku-4-5`, `ollama/llama3.1` |
 | `JOB_SCOUT_MAX_COST_USD` | unset | Per-run spending cap; scoring stops when reached |
 | `ANTHROPIC_API_KEY` | | Required when provider is `anthropic` |
@@ -690,6 +693,7 @@ the `api_key=` argument, not via the environment.
 | `GEMINI_API_KEY` | | Required when provider is `gemini` |
 | `OPENROUTER_API_KEY` | | Required when provider is `openrouter` |
 | `OLLAMA_API_BASE` | `http://localhost:11434` | Ollama server (provider `ollama`, no key) |
+| `CLAUDE_CLI_PATH` | `claude` on `PATH` | Path of the Claude Code binary (provider `claude-cli`, no key; the CLI holds its own login). `JOB_SCOUT_MODEL` is a CLI alias here (default `claude-cli/haiku`; `sonnet`, `opus` also work) |
 | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TO` (comma list), `SMTP_STARTTLS` (`true`) | | Email delivery |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | | Telegram delivery |
 

@@ -226,6 +226,7 @@ Set the provider with `JOB_SCOUT_PROVIDER` in `profiles/NAME/.env`.
 |---|---|---|---|
 | `mock` (the default) | Free | Nothing | none, fake scores |
 | `ollama` | Free, runs on your computer | Ollama installed and a model downloaded | `ollama/llama3.1` |
+| `claude-cli` | Uses your Claude plan, no API charge | Claude Code installed and logged in | `claude-cli/haiku` |
 | `anthropic` | Pay per use | `ANTHROPIC_API_KEY` | `anthropic/claude-haiku-4-5` |
 | `openai` | Pay per use | `OPENAI_API_KEY` | `openai/gpt-4o-mini` |
 | `gemini` | Pay per use | `GEMINI_API_KEY` | `gemini/gemini-2.5-flash` |
@@ -235,7 +236,30 @@ How to choose:
 
 - **Just trying it out:** keep `mock`. Its scores are fake, so do not make decisions from them.
 - **Free and private:** use `ollama`. Your CV and the job text go nowhere: the AI runs on your computer. (The job sites you fetch from still see ordinary search requests.) Scores depend on the model you run and on your computer's speed.
+- **Have a Claude subscription, no API key:** use `claude-cli` (see below).
 - **Best quality:** use a cloud provider with your own key. Set `JOB_SCOUT_MAX_COST_USD` to cap what one run can spend.
+
+### Use your Claude subscription instead of an API key
+
+If you have a Claude plan and the Claude Code command-line tool, job-scout can use
+it for scoring, with no API key:
+
+1. Install Claude Code (https://claude.com/claude-code).
+2. Run `claude` once in a terminal and log in.
+3. Put `JOB_SCOUT_PROVIDER=claude-cli` in `profiles/NAME/.env`. Optional:
+   `JOB_SCOUT_MODEL=sonnet` (default: `haiku`) and `CLAUDE_CLI_PATH=/path/to/claude`.
+4. Check it with `uv run job-scout doctor --profile NAME --check-llm`.
+
+Good to know:
+
+- Calls count against your plan's usage limits, not an API bill. The run summary says
+  "plan usage via Claude CLI (no API charge)". The default `haiku` model keeps usage low;
+  use `--limit` for a first run. Scores are cached, so reruns cost nothing.
+- It is slower than the API: each job starts the `claude` program once (several seconds).
+- Each call runs with all tools, MCP servers and project settings switched off, in an
+  empty temporary folder, so job ads cannot make it read files or run commands.
+- It works only where the `claude` command is installed and logged in. The Docker image
+  does not have it, so use it from a normal install, or install and log in inside the container.
 
 ## Privacy
 

@@ -93,7 +93,10 @@ def _check_core_dependencies() -> list[DoctorCheck]:
 
 
 def _check_litellm(settings: Settings | None) -> DoctorCheck:
-    needed = settings is not None and settings.provider is not ProviderName.MOCK
+    needed = settings is not None and settings.provider not in (
+        ProviderName.MOCK,
+        ProviderName.CLAUDE_CLI,
+    )
     if _module_available("litellm"):
         return DoctorCheck("litellm", "ok", "litellm is installed")
     fix = "Fix: run `uv sync`."
@@ -198,8 +201,30 @@ def _check_provider(settings: Settings, label: str) -> DoctorCheck:
             "provider is mock (demo mode): scores are fake. Fix: set JOB_SCOUT_PROVIDER "
             "and its API key in .env for real scoring.",
         )
+    if settings.provider is ProviderName.CLAUDE_CLI:
+        return _check_claude_cli(settings, name)
     key = "no key needed" if settings.api_key is None else "API key set"
     return DoctorCheck(name, "ok", f"{settings.provider.value} / {settings.model}, {key}")
+
+
+def _check_claude_cli(settings: Settings, name: str) -> DoctorCheck:
+    from job_scout.llm.claude_cli_provider import claude_cli_version, find_claude_binary
+
+    binary = find_claude_binary(settings.claude_cli_path)
+    if binary is None:
+        return DoctorCheck(
+            name,
+            "fail",
+            "provider is claude-cli but the `claude` command was not found. Fix: install "
+            "Claude Code and run `claude` once to log in (or set CLAUDE_CLI_PATH).",
+        )
+    version = claude_cli_version(binary) or "version unknown"
+    return DoctorCheck(
+        name,
+        "ok",
+        f"claude-cli / {settings.model}, Claude Code {version} at {binary} "
+        "(login not checked; use --check-llm to test it)",
+    )
 
 
 def _check_writable(paths: ProfilePaths, label: str) -> DoctorCheck:

@@ -38,3 +38,4 @@ One line per decision: what was decided and why.
 - A robots.txt that cannot be read (5xx or network error) means the site is disallowed for that run; 4xx means allowed. Why: that is what RFC 9309 says.
 - `tenacity` is a direct dependency. Why: LiteLLM needs it for retries with real providers.
 - The HTTP user agent names the tool but carries no repository URL or contact. Why: the repo is private and no personal identifier should be sent to job sites.
+- Added provider `claude-cli`, which runs the local `claude -p` with tools, MCP, settings and skills off, an empty temp cwd and the prompt on stdin; it reports 0.0 cost and "plan usage". Why: people with a Claude subscription can score jobs without an API key, and job ads are untrusted so the CLI must not be able to touch files or run commands.

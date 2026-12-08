@@ -61,7 +61,7 @@ Stages never call each other.
 | `src/job_scout/sources/<name>.py` | One module per source, exposes `SOURCE` |
 | `src/job_scout/filters.py`, `prerank.py`, `dedupe.py` | Free stages |
 | `src/job_scout/scoring/` | Prompts, JSON parsing, scoring loop |
-| `src/job_scout/llm/` | Provider factory, LiteLLM, mock, cache, cost |
+| `src/job_scout/llm/` | Provider factory, LiteLLM, Claude CLI (`claude-cli`, no API key), mock, cache, cost |
 | `src/job_scout/storage.py` | SQLite storage for jobs, scores and status |
 | `src/job_scout/report/` | Digest rendering (Jinja2 templates) |
 
@@ -128,3 +128,6 @@ CONTRIBUTING.md. Short version:
   `jobspy` extra is the one documented exception.
 - AI scores are estimates. Keep the "verify before applying" wording in the digest.
 - Never log API keys, CV text, full prompts or full AI responses.
+- The `claude-cli` provider runs the local `claude` binary on untrusted job text. Keep it
+  locked down: no tools, no MCP, no settings, empty temp cwd, prompt via stdin, never a
+  "skip permissions" flag, no API keys in its environment.

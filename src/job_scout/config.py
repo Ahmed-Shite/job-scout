@@ -37,6 +37,7 @@ def load_settings(
         model=model,
         api_key=_api_key_for(provider, values, env_file),
         api_base=_api_base_for(provider, values),
+        claude_cli_path=values.get("CLAUDE_CLI_PATH"),
         max_cost_usd_per_run=_parse_float(values, "JOB_SCOUT_MAX_COST_USD"),
         smtp_host=values.get("SMTP_HOST"),
         smtp_port=_parse_int(values, "SMTP_PORT", 587),

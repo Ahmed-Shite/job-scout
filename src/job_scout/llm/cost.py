@@ -10,7 +10,8 @@ from job_scout.interfaces import LLMResponse, TokenUsage
 logger = logging.getLogger(__name__)
 
 LITELLM_OFFLINE_ENV = "LITELLM_LOCAL_MODEL_COST_MAP"
-_FREE_PREFIXES = ("mock/", "ollama/", "ollama_chat/")
+PLAN_PREFIX = "claude-cli/"  # Claude subscription via the CLI: plan usage, no API charge
+_FREE_PREFIXES = ("mock/", "ollama/", "ollama_chat/", PLAN_PREFIX)
 
 
 def estimate_cost_usd(model: str, usage: TokenUsage) -> float | None:
@@ -75,7 +76,10 @@ class UsageTracker:
     def summary_line(self, model: str) -> str:
         """One-line human summary: calls, cache hits, tokens, cost."""
         cost = self.cost_usd
-        cost_text = "cost unknown" if cost is None else f"cost ${cost:.4f}"
+        if model.startswith(PLAN_PREFIX):
+            cost_text = "plan usage via Claude CLI (no API charge)"
+        else:
+            cost_text = "cost unknown" if cost is None else f"cost ${cost:.4f}"
         failed = f" ({self.failed_calls} failed)" if self.failed_calls else ""
         return (
             f"AI usage ({model}): {self.calls} calls{failed}, {self.cache_hits} cache hits, "

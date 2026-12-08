@@ -77,10 +77,12 @@ walkthrough. We use `example_board` as the name.
      import httpx
      from job_scout.sources._http import HttpClient
 
+
      def handler(request: httpx.Request) -> httpx.Response:
          if request.url.path == "/robots.txt":
              return httpx.Response(404)  # 404 for robots.txt means "allowed"
          return httpx.Response(200, json=load_fixture("example_board", "search.json"))
+
 
      http = HttpClient("example_board", transport=httpx.MockTransport(handler), sleep=lambda _: None)
      ```

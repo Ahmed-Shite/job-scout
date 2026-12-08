@@ -18,7 +18,7 @@ applies to anything: the human decides.
 - CLI: `init`, `run`, `report`, `list`, `mark`, `tailor`, `sources`, `doctor`.
 - Docker image and compose file, daily-run scripts for macOS, Linux and
   Windows, scheduling guide, CI, pre-commit hooks, contributor docs.
-- 964 tests, 99% coverage, none of them touching the network.
+- 973 tests, 99% coverage, none of them touching the network.
 
 ## 2. Where it is
 
@@ -111,9 +111,12 @@ All decisions are in [DECISIONS.md](DECISIONS.md), limitations in
 - Not tested: Windows (`run_daily.ps1`), email and Telegram delivery against
   real servers, Docker on Linux with a bind-mounted `profiles/` folder.
 
-The independent review found no critical issue. Its five "should fix" findings
-and most smaller ones were fixed; the rest are documented. Left open: container
-base images and CI actions are pinned to version tags, not to digests.
+The independent code review found no critical issue. Its five "should fix"
+findings and most smaller ones were fixed; the rest are documented. Left open:
+container base images and CI actions are pinned to version tags, not to digests.
+
+A separate design review of the digest led to an email-safe version (plain
+colours that survive Gmail and Outlook). It was not tested in a real mail client.
 
 ## 8. Suggested next contributions (good first issues)
 

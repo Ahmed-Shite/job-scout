@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import re
 import traceback
 import webbrowser
 from collections.abc import Callable, Sequence
@@ -61,6 +62,8 @@ _TOP_RESULTS = 5
 
 
 _state = {"verbose": False}
+_HINT_BREAK = re.compile(r"\s*\bHint:\s*", re.IGNORECASE)
+_MAX_HEALTH_CHARS = 140
 
 
 def _guarded(func: Callable[P, None]) -> Callable[P, None]:
@@ -483,13 +486,15 @@ def _source_state(source: Source, enabled_for: dict[str, bool] | None) -> str:
     return "on" if enabled else "off"
 
 
-def _quiet_health(found: Sequence[Source]) -> list[SourceHealth]:
+def _quiet_health(
+    found: Sequence[Source], *, include_off: bool, enabled: dict[str, bool] | None
+) -> list[SourceHealth]:
     """Run the health checks; the table below shows failures, so mute duplicate warnings."""
     registry_log = logging.getLogger("job_scout.sources.registry")
     previous = registry_log.level
     registry_log.setLevel(logging.ERROR)
     try:
-        return check_health(found)
+        return check_health(found, include_off=include_off, enabled=enabled)
     finally:
         registry_log.setLevel(previous)
 
@@ -497,13 +502,16 @@ def _quiet_health(found: Sequence[Source]) -> list[SourceHealth]:
 def _health_text(health: SourceHealth | None) -> str:
     if health is None:
         return "-"
+    message = _HINT_BREAK.sub(" - hint: ", " ".join(health.message.split()))
+    if health.status is HealthStatus.DISABLED:
+        return message or "off"
     marker = {
         HealthStatus.OK: "ok",
         HealthStatus.DEGRADED: "degraded",
         HealthStatus.FAILING: "FAILING",
         HealthStatus.DISABLED: "disabled",
     }[health.status]
-    return f"{marker}: {health.message}" if health.message else marker
+    return f"{marker}: {_fit(message, _MAX_HEALTH_CHARS)}" if message else marker
 
 
 @app.command()
@@ -512,8 +520,14 @@ def sources(
     ctx: typer.Context,
     profile: ProfileOpt = None,
     no_check: Annotated[bool, typer.Option("--no-check", help="Skip live health checks.")] = False,
+    all_sources: Annotated[
+        bool,
+        typer.Option(
+            "--all", help="Also contact sources that are switched off (they are skipped otherwise)."
+        ),
+    ] = False,
 ) -> None:
-    """List job sources and their health."""
+    """List job sources and their health (sources that are off are not contacted)."""
     found = discover_sources()
     enabled_for: dict[str, bool] | None = None
     if profile is not None:
@@ -521,7 +535,12 @@ def sources(
         loaded_profile = load_profile_yaml(paths.root, profile)
         enabled_for = {name: is_enabled(src, loaded_profile) for name, src in found.items()}
     typer.echo("Checking sources..." if not no_check else "Sources:")
-    health = {} if no_check else {h.name: h for h in _quiet_health(list(found.values()))}
+    checked = (
+        []
+        if no_check
+        else _quiet_health(list(found.values()), include_off=all_sources, enabled=enabled_for)
+    )
+    health = {h.name: h for h in checked}
     for name, source in found.items():
         typer.echo(f"{name:<15} {_source_state(source, enabled_for):<4} {source.description}")
         if source.disabled_reason and not source.enabled_by_default:

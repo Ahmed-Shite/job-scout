@@ -496,8 +496,9 @@ def test_sources_with_health_and_profile_state(root: Path, monkeypatch: pytest.M
     monkeypatch.setattr(cli, "discover_sources", lambda: fakes)
     result = invoke(root, "sources")
     assert result.exit_code == 0, result.output
-    assert "health: ok: fine" in result.output
+    assert "health: ok: fine" in result.output  # remotive is on by default
     assert "off by default: sample data" in result.output
+    assert "health: off — sample data" in result.output  # demo is off: not contacted
     per_profile = invoke(root, "sources", "-p", "_example", "--no-check")
     assert per_profile.exit_code == 0
     lines = {
@@ -513,7 +514,9 @@ def test_sources_health_failing_and_unknown(root: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(
         cli,
         "check_health",
-        lambda sources: [SourceHealth(name="x", status=HealthStatus.FAILING, message="HTTP 403")],
+        lambda sources, **_: [
+            SourceHealth(name="x", status=HealthStatus.FAILING, message="HTTP 403")
+        ],
     )
     assert "FAILING: HTTP 403" in invoke(root, "sources").output
 

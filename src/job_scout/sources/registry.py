@@ -7,7 +7,7 @@ import importlib
 import logging
 import pkgutil
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 
 import job_scout.sources as sources_package
@@ -127,9 +127,31 @@ def _health_one(source: Source) -> SourceHealth:
         return SourceHealth(name=source.name, status=HealthStatus.FAILING, message=message)
 
 
-def check_health(sources: Sequence[Source]) -> list[SourceHealth]:
-    """Run each source's health check."""
-    if not sources:
-        return []
+def _off_health(source: Source) -> SourceHealth:
+    """Health of a source that is switched off: reported without contacting its site."""
+    reason = source.disabled_reason or "switched off"
+    return SourceHealth(name=source.name, status=HealthStatus.DISABLED, message=f"off — {reason}")
+
+
+def check_health(
+    sources: Sequence[Source],
+    *,
+    include_off: bool = False,
+    enabled: Mapping[str, bool] | None = None,
+) -> list[SourceHealth]:
+    """Run each source's health check, in the order given.
+
+    A source that is off (``enabled[name]``, else ``enabled_by_default``) is not
+    contacted and reports ``DISABLED`` with its reason, unless ``include_off``.
+    """
+
+    def is_on(source: Source) -> bool:
+        return source.enabled_by_default if enabled is None else enabled[source.name]
+
+    skipped = {s.name for s in sources if not include_off and not is_on(s)}
+    live = [s for s in sources if s.name not in skipped]
+    if not live:
+        return [_off_health(s) for s in sources]
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        return list(pool.map(_health_one, sources))
+        checked = {h.name: h for h in pool.map(_health_one, live)}
+    return [_off_health(s) if s.name in skipped else checked[s.name] for s in sources]

@@ -187,7 +187,7 @@ Set the provider with `JOB_SCOUT_PROVIDER` in `profiles/NAME/.env`.
 | `ollama` | Free, runs on your computer | Ollama installed and a model downloaded | `ollama/llama3.1` |
 | `anthropic` | Pay per use | `ANTHROPIC_API_KEY` | `anthropic/claude-haiku-4-5` |
 | `openai` | Pay per use | `OPENAI_API_KEY` | `openai/gpt-4o-mini` |
-| `gemini` | Pay per use | `GEMINI_API_KEY` | `gemini/gemini-2.0-flash` |
+| `gemini` | Pay per use | `GEMINI_API_KEY` | `gemini/gemini-2.5-flash` |
 | `openrouter` | Pay per use | `OPENROUTER_API_KEY` | `openrouter/openai/gpt-4o-mini` |
 
 How to choose:

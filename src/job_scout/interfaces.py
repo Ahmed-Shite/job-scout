@@ -271,7 +271,7 @@ DEFAULT_MODELS: Final[dict[ProviderName, str]] = {
     ProviderName.MOCK: "mock/deterministic",
     ProviderName.ANTHROPIC: "anthropic/claude-haiku-4-5",
     ProviderName.OPENAI: "openai/gpt-4o-mini",
-    ProviderName.GEMINI: "gemini/gemini-2.0-flash",
+    ProviderName.GEMINI: "gemini/gemini-2.5-flash",
     ProviderName.OPENROUTER: "openrouter/openai/gpt-4o-mini",
     ProviderName.OLLAMA: "ollama/llama3.1",
 }

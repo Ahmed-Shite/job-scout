@@ -196,7 +196,11 @@ notifications, and writes the digest to `reports/dry-run/`.
 out, cut by pre-rank, or scored. Dedupe drops a job if its `job_id` **or** its
 `fuzzy_key()` belongs to a seen job. To re-evaluate everything after editing a
 profile, delete `profiles/<name>/data/jobs.db` (the LLM cache in
-`llm_cache.db` survives, so unchanged jobs still cost nothing).
+`llm_cache.db` survives). Cached scores are reused only while the CV and the
+AI-relevant preferences (what the prompt sends: target titles, skills,
+seniority, dealbreakers, ...) are unchanged and the model is the same.
+Changing sources, exclusion lists, notification or digest settings keeps the
+cache; changing the CV or those preferences re-scores the jobs.
 
 ### 3.1 Stage details
 
@@ -317,12 +321,12 @@ Global options (Typer callback): `-v/--verbose` (debug logs),
 | Command | Options | Behaviour |
 |---|---|---|
 | `init NAME` | | `init_profile`; copies `_example/cv.md`, `profile.yaml`, `.env.example` -> `.env`; refuses if `profiles/NAME` exists; prints next steps |
-| `run` | `--profile/-p NAME` (required), `--dry-run`, `--sources a,b` (comma list, repeatable), `--limit N` (per source) | `load_profile`, `load_settings(paths.env)`, `run_pipeline`; prints a summary: fetched / new / filtered / scored / cached, tokens, cost, digest path, failed sources |
+| `run` | `--profile/-p NAME` (required), `--dry-run`, `--sources a,b` (comma list, repeatable), `--limit N` (per source) | `load_profile`, `load_settings(paths.env)`, `run_pipeline`; prints a summary: fetched / new / filtered / scored / cached, tokens, cost, digest path, failed sources; exits non-zero when every AI call or every source failed |
 | `report` | `--profile/-p`, `--no-open`, `--markdown` | Prints the latest digest path, opens it with `webbrowser.open` unless `--no-open`; `--markdown` prints `latest.md` to stdout |
 | `list` | `--profile/-p`, `--status S` (repeatable), `--min-score N`, `--limit N` (default 50), `--all` (include unscored) | Table: id (8 chars), score, tier, status, title, company, location, source |
 | `mark JOB_ID STATUS` | `--profile/-p`, `--note TEXT` | `resolve_job_id` (prefix >= 4 chars) then `set_status` |
 | `tailor JOB_ID` | `--profile/-p` | See Tailor above; prints the file path |
-| `sources` | `--profile/-p` (optional, shows per-profile enabled state), `--no-check` | Lists name, enabled, description, disabled reason; runs `check_health` (thread pool, max 8 workers) unless `--no-check` |
+| `sources` | `--profile/-p` (optional, shows per-profile enabled state), `--no-check`, `--all` | Lists name, enabled, description, disabled reason; runs `check_health` (thread pool, max 4 workers) unless `--no-check`; sources that are switched off are not checked live unless `--all` is passed |
 | `doctor` | `--profile/-p` (optional), `--no-network`, `--check-llm` | Prints each `DoctorCheck` with ok/warn/fail; exit 1 if any fail |
 
 Exit codes: 0 success; 1 `JobScoutError` or doctor failure; 2 usage error
@@ -348,7 +352,8 @@ https://pypi.org/simple/` with 5 s timeout (warn on failure); with
 
 ### 4.1 Plugin rules
 
-* One module per source in `src/job_scout/sources/`, **under 150 lines**,
+* One module per source in `src/job_scout/sources/`, **about 150 lines or
+  fewer** (a guideline; `jobspy_source.py` is a known exception),
   following the template below. Module name = `Source.name` (except
   `jobspy_source.py` -> `name = "jobspy"`, to avoid shadowing the `jobspy`
   package).
@@ -709,10 +714,12 @@ profiles/_example/reports/
 
 `scripts/check_private_files.py` (pre-commit hook `block-private-profiles`,
 `language: python`, `pass_filenames: true`, runs on every commit) exits 1 and
-names the files if any staged path: is under `profiles/` but not
-`profiles/_example/`; is `profiles/_example/.env` or under
+names the files if any staged path: has a `profiles/` directory component at
+any depth (for example `backup/profiles/alice/cv.md`) that is not followed by
+`_example/`; is named `cv.md` (any case) outside `profiles/_example/`; is `profiles/_example/.env` or under
 `profiles/_example/data/` or `profiles/_example/reports/`; is named `.env`
-anywhere (`.env.example` is allowed); ends in `.db`. Message tells the user to
+anywhere (`.env.example` is allowed); ends in `.db`. `tests/fixtures/**` is exempt from the profile and `cv.md`
+rules. CI repeats the check on every tracked file as a backstop. Message tells the user to
 unstage it with `git restore --staged <file>`.
 
 ---

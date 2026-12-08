@@ -1,5 +1,9 @@
 Run job-scout for the profile named "$ARGUMENTS" and summarise the top results.
 
+0. Validate the profile name before it goes into any shell command. It must
+   match `^[a-z0-9][a-z0-9_-]{0,39}$` (the literal `_example` is also allowed).
+   If it does not, refuse, say the name is invalid, and stop. Never run a
+   command with an unvalidated name.
 1. If `$ARGUMENTS` is empty, ask the user which profile to run. Use the folder
    names under `profiles/` as options, not the file contents. Stop until they answer.
 2. Run the pipeline: `uv run job-scout run --profile $ARGUMENTS`.

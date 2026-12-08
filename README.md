@@ -164,10 +164,13 @@ profile. Global options go before the command, for example
 | `job-scout list --profile NAME` | Table of jobs with score, tier and status. | `--status S` (repeatable), `--min-score N`, `--limit N` (default 50), `--all` |
 | `job-scout mark JOB_ID STATUS --profile NAME` | Sets your own status for a job: `new`, `shortlisted`, `applied`, `interviewing`, `rejected`, `ignored`. | `--note TEXT` |
 | `job-scout tailor JOB_ID --profile NAME` | Writes a draft CV summary and cover letter for one job. Always review and edit it. | |
-| `job-scout sources` | Lists the job sources, which are on or off, and why. | `--profile NAME`, `--no-check` (skips the live check) |
+| `job-scout sources` | Lists the job sources, which are on or off, and why. Live health checks are skipped for sources that are switched off, unless you pass `--all`. | `--profile NAME`, `--no-check` (skips the live check), `--all` (also check switched-off sources) |
 | `job-scout doctor` | Checks Python, packages, your profile, `.env` and the network. | `--profile NAME`, `--no-network`, `--check-llm` |
 
 Job IDs show as 8 characters. You can type any unique start of at least 4 characters.
+
+`job-scout run` exits with a non-zero code when every AI call fails or every
+source fails, so a cron job or script can tell that nothing useful happened.
 
 ## Supported job sources
 
@@ -190,7 +193,7 @@ box. The digest shows each job's source name, as Remotive's terms require.
 
 | Source name | Where it reads from | Notes |
 |---|---|---|
-| `jobspy` | Indeed, LinkedIn, Glassdoor | Install with `uv sync --extra jobspy`, then set `enabled: true`. Indeed, LinkedIn and Glassdoor worked in testing; Google Jobs returned nothing |
+| `jobspy` | Indeed, LinkedIn, Glassdoor (third-party `python-jobspy`) | Optional and off by default: use at your own discretion and check each site's terms. Install with `uv sync --extra jobspy`, then set `enabled: true`. It does its own web requests, so it does **not** use job-scout's polite client, does not check `robots.txt` and presents itself as an ordinary browser. See [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) |
 
 **Switched off because the site blocks automated clients** (we do not work
 around that; details in [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)):
@@ -224,7 +227,7 @@ Set the provider with `JOB_SCOUT_PROVIDER` in `profiles/NAME/.env`.
 How to choose:
 
 - **Just trying it out:** keep `mock`. Its scores are fake, so do not make decisions from them.
-- **Free and private:** use `ollama`. Nothing leaves your computer, but scores depend on the model you run and on your computer's speed.
+- **Free and private:** use `ollama`. Your CV and the job text go nowhere: the AI runs on your computer. (The job sites you fetch from still see ordinary search requests.) Scores depend on the model you run and on your computer's speed.
 - **Best quality:** use a cloud provider with your own key. Set `JOB_SCOUT_MAX_COST_USD` to cap what one run can spend.
 
 ## Privacy
@@ -234,8 +237,9 @@ How to choose:
   folders, `.env` files and databases. Install it once with
   `uv run pre-commit install`.
 - Only `profiles/_example/` is in the repository, and it contains only fictional data.
-- Your CV and keys are sent only to the AI provider you chose. Logs never
-  contain your CV, prompts or keys.
+- Your CV and the job text are sent only to the AI provider you chose (with
+  `ollama`: nowhere, it runs on your computer). Job sites only see ordinary
+  search requests. Logs never contain your CV, prompts or keys.
 
 ## Scheduling
 
@@ -254,12 +258,21 @@ docker compose run --rm job-scout run --profile _example --dry-run
 `--dry-run` runs the whole pipeline with the free `mock` AI. It saves nothing,
 sends nothing and writes the digest to `reports/dry-run/`.
 
+The container runs as user id 1000. On Linux, the mounted `./profiles` folder
+must be writable by that user, or the run cannot save its database and
+reports. If your own user id is different, run the container as yourself:
+
+```bash
+docker compose run --rm --user "$(id -u):$(id -g)" job-scout run --profile alice
+```
+
 ## FAQ
 
 **What does it cost?**
 Fetching, filtering and ranking are free. Only the top jobs (default 40 per
-run, `prerank_top_k`) reach the AI, and every score is cached, so running
-again costs nothing for jobs already scored. `mock` and `ollama` are free.
+run, `prerank_top_k`) reach the AI, and scores are cached, so running
+again costs nothing for jobs already scored (as long as your CV and AI-related
+preferences have not changed). `mock` and `ollama` are free.
 Cloud providers bill you directly. Set `JOB_SCOUT_MAX_COST_USD` to stop a run
 at a spending limit.
 
@@ -269,6 +282,15 @@ waits between requests, and identifies itself honestly. It does not log in,
 solve CAPTCHAs, use proxies or disguise itself. Each site has its own terms of
 use, and job-scout does not read them for you. Check them before you turn a
 source on.
+
+**Is the optional `jobspy` source polite?**
+No, not in the way the other sources are. It is a third-party library
+(`python-jobspy`) that does its own web requests. It does not go through
+job-scout's rate-limited client, does not check `robots.txt`, and presents
+itself as an ordinary browser to the sites it reads. For example, LinkedIn's
+`robots.txt` disallows generic bots. That is why it is an optional extra, off
+by default, and never set up with proxies. Use it at your own discretion and
+check each site's terms first.
 
 **Why does Remotive return so few jobs?**
 Remotive asks API users to make at most about 4 requests a day, so job-scout
@@ -290,7 +312,12 @@ database and AI cache in `data/`, and the digests in `reports/`.
 
 **How do I reset?**
 - To re-check every job after you change your profile, delete
-  `profiles/<name>/data/jobs.db`. Your paid AI scores are kept.
+  `profiles/<name>/data/jobs.db`. Your paid AI scores are reused, but only while
+  the CV and the preferences the AI sees (target titles, skills, seniority,
+  dealbreakers and the like) are unchanged and you use the same model.
+  Changing sources, exclusion lists, notification or digest settings keeps the
+  scores. Changing the CV or those preferences scores the jobs again (and costs
+  money again).
 - To forget the AI scores too, also delete `profiles/<name>/data/llm_cache.db`.
   The next run pays for those scores again.
 - To remove a profile completely, delete `profiles/<name>/`. Copy your CV and

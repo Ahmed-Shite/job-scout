@@ -22,6 +22,7 @@ One line per decision: what was decided and why.
 - The registry isolates source failures and runs four sources in parallel. Why: one broken site never stops a run.
 - All HTTP goes through one `HttpClient` (rate limit, backoff, timeout, honest user agent, robots.txt); no proxies. Why: polite scraping only.
 - `python-jobspy` is an optional extra (`uv sync --extra jobspy`). Why: heavy dependency; the rest works without it.
+- `jobspy` is kept as an opt-in extra (off by default, no proxies) although it ignores `robots.txt` and our `HttpClient`. Why: the original spec required it; the user decides whether to enable it (see KNOWN_LIMITATIONS.md).
 - HTML parsing uses BeautifulSoup + `html.parser`; RSS uses stdlib XML; language detection is a stop-word check. Why: minimal dependencies.
 - A bundled offline `demo` source (off by default) powers tests and CI. Why: full pipeline without network.
 - Dry run = full pipeline with the mock provider, no DB/cache writes, digest in `reports/dry-run/`. Why: safe preview.

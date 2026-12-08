@@ -20,8 +20,9 @@ each match. It never applies to jobs. A human always decides.
 - `KNOWN_LIMITATIONS.md`: sources flagged off and why.
 
 Source status today: working by default are Remotive, RemoteOK, We Work Remotely,
-Arbeitnow, Jobicy and Himalayas. `jobspy` (Indeed, LinkedIn, Glassdoor work; Google
-Jobs returned nothing) is an optional extra and off by default. Welcome to the
+Arbeitnow, Jobicy and Himalayas. `jobspy` (third-party scraper for Indeed, LinkedIn and Glassdoor) is an optional
+extra, off by default, and the one documented exception to the polite-access rule:
+it does its own HTTP and ignores `robots.txt` (see KNOWN_LIMITATIONS.md). Welcome to the
 Jungle, Rekrute, Emploi.ma and The Muse are switched off because the sites block
 automated clients. Every source must be listed (disabled) in
 `profiles/_example/profile.yaml`, which stays fully offline (only `demo` on).
@@ -51,7 +52,7 @@ Stages never call each other.
 | `src/job_scout/profile_loader.py` | Loads and validates profiles |
 | `src/job_scout/config.py` | Reads `.env` (does not change `os.environ`) |
 | `src/job_scout/sources/registry.py` | Finds, selects and runs sources |
-| `src/job_scout/sources/_http.py` | The only HTTP client for sources |
+| `src/job_scout/sources/_http.py` | The HTTP client every first-party source must use (`jobspy` is the one exception) |
 | `src/job_scout/sources/<name>.py` | One module per source, exposes `SOURCE` |
 | `src/job_scout/filters.py`, `prerank.py`, `dedupe.py` | Free stages |
 | `src/job_scout/scoring/` | Prompts, JSON parsing, scoring loop |
@@ -85,7 +86,8 @@ with `@pytest.mark.network`.
 - No `print` outside `cli.py` and doctor output.
 - Profile fields must match the `Profile` model. It forbids unknown keys.
 - Do not add `models.py` or `llm/base.py`. Shared types belong in `interfaces.py`.
-- Each source module is under 150 lines and imports only core dependencies.
+- Each source module is about 150 lines or less (a guideline; `jobspy_source.py` is a known
+  exception) and imports only core dependencies.
   Optional packages (`jobspy`) are imported inside `fetch` or `health_check`.
 
 ## How to add a source
@@ -117,6 +119,7 @@ CONTRIBUTING.md. Short version:
 
 - Never auto-apply, submit forms, message employers or click job-site buttons.
 - No login scraping, cookies from a browser, CAPTCHA solving, proxies or
-  anti-bot evasion.
+  anti-bot evasion. New first-party sources must use `HttpClient`; the optional
+  `jobspy` extra is the one documented exception.
 - AI scores are estimates. Keep the "verify before applying" wording in the digest.
 - Never log API keys, CV text, full prompts or full AI responses.

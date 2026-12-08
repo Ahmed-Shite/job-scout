@@ -17,7 +17,7 @@ Requirements: git and [uv](https://docs.astral.sh/uv/) (it installs Python 3.11+
 git clone https://github.com/job-scout/job-scout.git
 cd job-scout
 uv sync                      # installs the project and dev tools
-uv sync --extra jobspy       # optional: also install the LinkedIn/Indeed source
+uv sync --extra jobspy       # optional: also install the third-party jobspy source
 uv run pre-commit install    # runs the checks before every commit
 ```
 
@@ -60,7 +60,8 @@ walkthrough. We use `example_board` as the name.
    - `fetch(profile, limit)`: calls the site through `HttpClient` only. Never use
      `httpx` or `requests` directly.
    - `health_check()`: returns a `SourceHealth`. It must never raise.
-4. **Keep it small.** The module stays under 150 lines. Use the helpers in
+4. **Keep it small.** Aim for about 150 lines or fewer (a guideline, not a hard limit;
+   `jobspy_source.py` is a known exception). Use the helpers in
    `normalize.py` (`html_to_text`, `parse_datetime`, `parse_salary`). If the
    feed has no search of its own, filter with `matches_search_terms` there
    instead of writing your own matcher. Check the site's request limits and
@@ -69,32 +70,59 @@ walkthrough. We use `example_board` as the name.
    `enabled_by_default = False` and a `disabled_reason`, and add a line to
    `KNOWN_LIMITATIONS.md`. The source is still discovered, so users can see
    the reason. Sources that work today are Remotive, RemoteOK, We Work
-   Remotely, Arbeitnow, Jobicy and Himalayas; `jobspy` is an optional extra; four
-   sites are switched off because they block automated clients.
+   Remotely, Arbeitnow, Jobicy and Himalayas; `jobspy` is an optional third-party
+   extra (off by default, see Guardrails); four sites are switched off because they
+   block automated clients.
    `job-scout init` switches on every source with `enabled_by_default = True`.
    **Add the source to `profiles/_example/profile.yaml` with `enabled: false`**
    (a test fails if you forget), so the example stays fully offline.
 6. **Record a fixture.** Save one real response to
-   `tests/fixtures/example_board/search.json`. Trim it to at most 10 jobs and
-   200 KB. Replace names, emails and phone numbers with fictional values.
-7. **Write the test** in `tests/sources/test_example_board.py`:
+   `tests/fixtures/example_board/search.json`. Trim it to at most 10 jobs and keep
+   the file well under 100 KB (cut long descriptions). Replace names, e-mail
+   addresses and phone numbers with fictional values (`jobs@example.com`,
+   `+00 000 000 000`).
+7. **Write the test** in `tests/sources/test_example_board.py`. `load_fixture` is a
+   pytest fixture from `tests/conftest.py`: ask for it as a test argument. It
+   returns the file as a `str`, so decode JSON yourself (`json.loads(...)`) or pass
+   HTML and XML as `text=`. Cover:
    - `parse` on the fixture returns the expected jobs.
    - `fetch` works through a fake transport:
 
      ```python
+     import json
+
      import httpx
+
+     from job_scout.interfaces import Profile, SourceConfig
      from job_scout.sources._http import HttpClient
+     from job_scout.sources.example_board import ExampleBoardSource
 
 
-     def handler(request: httpx.Request) -> httpx.Response:
-         if request.url.path == "/robots.txt":
-             return httpx.Response(404)  # 404 for robots.txt means "allowed"
-         return httpx.Response(200, json=load_fixture("example_board", "search.json"))
+     def make_source(handler):
+         http = HttpClient(
+             "example_board",
+             transport=httpx.MockTransport(handler),
+             sleep=lambda _: None,
+             respect_robots=False,  # the mock server has no robots.txt
+             min_interval_s=0,
+         )
+         return ExampleBoardSource(http)
 
 
-     http = HttpClient("example_board", transport=httpx.MockTransport(handler), sleep=lambda _: None)
+     def test_fetch(load_fixture):
+         payload = json.loads(load_fixture("example_board", "search.json"))
+         source = make_source(lambda request: httpx.Response(200, json=payload))
+         profile = Profile(
+             name="test",
+             target_titles=["Engineer"],
+             sources={"example_board": SourceConfig(search_terms=["python"])},
+         )
+         assert source.fetch(profile, limit=10)
      ```
 
+     For an HTML or XML source, return `httpx.Response(200, text=load_fixture(...))`
+     instead of `json=`. To keep `robots.txt` checking on in a test, answer
+     `/robots.txt` with `httpx.Response(404)` (404 means "allowed").
    - A malformed item is skipped.
    - `health_check` returns `FAILING` when the server answers with HTTP 500.
 8. **Run the checks** (see above) and then confirm the registration:
@@ -151,7 +179,9 @@ not be merged.
 - **No evasion.** No proxies, rotating user agents, CAPTCHA solving or
   anti-bot tricks. If a site says no, the source fails and can be flagged off.
 - **Polite access.** Go through `HttpClient`: rate limit, `robots.txt`,
-  honest user agent.
+  honest user agent. New first-party sources must use it. The optional `jobspy`
+  extra (third-party library, off by default) is the one documented exception:
+  it does its own HTTP and does not check `robots.txt`.
 - **The human decides.** AI scores are estimates and must be shown as such.
 - **Privacy first.** Profiles stay on the user's machine. Never commit them.
 

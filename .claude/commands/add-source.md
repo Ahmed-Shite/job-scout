@@ -14,7 +14,7 @@ ARCHITECTURE.md section 4.6. Do these steps in order.
    Say why and stop.
 5. Create:
    - `src/job_scout/sources/$ARGUMENTS.py` from the template: `parse` (pure),
-     a class with `fetch` and `health_check`, and `SOURCE = ...`. Keep it under 150 lines.
+     a class with `fetch` and `health_check`, and `SOURCE = ...`. Aim for about 150 lines or fewer.
    - `tests/fixtures/$ARGUMENTS/` with one trimmed sample (at most 10 jobs,
      200 KB), with personal data replaced by fictional values.
    - `tests/sources/test_$ARGUMENTS.py` covering: `parse` on the fixture, `fetch`

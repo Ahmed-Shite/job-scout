@@ -36,5 +36,10 @@ profiles/_example/.env
 profiles/_example/data/
 profiles/_example/reports/
 
+# Application answers are private (phone, work authorisation, ...); only the fictional example is kept
+answers.yaml
+answers.yml
+!profiles/_example/answers.yaml
+
 # Claude Code agent worktrees
 .claude/worktrees/

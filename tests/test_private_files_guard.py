@@ -28,11 +28,13 @@ guard = _load()
     [
         "profiles/_example/cv.md",
         "profiles/_example/profile.yaml",
+        "profiles/_example/answers.yaml",
         "profiles/_example/.env.example",
         "src/x.py",
         "tests/fixtures/rekrute/listing.html",
         "tests/fixtures/profiles/alice/cv.md",
         "tests/fixtures/CV.md",
+        "tests/fixtures/apply/answers.yaml",
         "docs/profile_notes.md",
         ".env.example",
     ],
@@ -65,6 +67,14 @@ def test_allowed_paths_pass(path: str) -> None:
         "CV.md",
         "docs/My/Cv.MD",
         "profiles/alice/CV.md",
+        "profiles/alice/answers.yaml",
+        "profiles/alice/data/browser/Default/Cookies",
+        "profiles/_example/data/browser/Local State",
+        "answers.yaml",
+        "Answers.YAML",
+        "docs/answers.yml",
+        "backup/profiles/alice/answers.yaml",
+        "backup/profiles/_example/answers.yaml/../data/jobs.db",
     ],
 )
 def test_blocked_paths_fail(path: str, capsys: pytest.CaptureFixture[str]) -> None:
@@ -89,3 +99,21 @@ def test_no_args_checks_staged_files(monkeypatch: pytest.MonkeyPatch) -> None:
     assert guard.main([]) == 1
     monkeypatch.setattr(guard, "_staged_files", lambda: ["src/x.py"])
     assert guard.main([]) == 0
+
+
+def test_answers_guard_message_names_the_file(capsys: pytest.CaptureFixture[str]) -> None:
+    assert guard.main(["docs/answers.yaml", "profiles/_example/answers.yaml"]) == 1
+    err = capsys.readouterr().err
+    assert "docs/answers.yaml" in err and "answers file" in err
+    assert "profiles/_example/answers.yaml  (" not in err
+
+
+def test_gitignore_and_dockerignore_treat_answers_like_the_other_private_files() -> None:
+    root = Path(__file__).resolve().parent.parent
+    git_lines = (root / ".gitignore").read_text(encoding="utf-8").splitlines()
+    docker_lines = (root / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    for lines in (git_lines, docker_lines):
+        assert any(line.endswith("answers.yaml") and not line.startswith("!") for line in lines)
+        assert "!profiles/_example/answers.yaml" in lines
+    assert "**/data/browser" in docker_lines
+    assert "profiles/*" in git_lines and "profiles/*" in docker_lines

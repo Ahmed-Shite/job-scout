@@ -1,0 +1,50 @@
+# ---------------------------------------------------------------------------
+# Answers for application forms (used by `job-scout apply`). Everything here is
+# fictional and matches the example CV. `job-scout init <name>` copies this file
+# to profiles/<name>/answers.yaml: edit that copy with YOUR details.
+#
+# This file stays on your computer. It is never committed (a pre-commit check
+# blocks it) and it is never sent to the AI as a whole.
+#
+# The assistant types only what you write here. For legal and sensitive
+# questions (work authorisation, visa, salary, gender, disability, ...) it
+# fills nothing that is not in this file: it leaves the field for you.
+# ---------------------------------------------------------------------------
+
+full_name: Samira El Idrissi
+# first_name: Samira          # optional; otherwise the first word of full_name
+# last_name: El Idrissi       # optional; otherwise the rest of full_name
+email: samira.elidrissi@example.com
+phone: ""                     # example only: put your own number, with country code
+city: Casablanca
+country: Morocco              # as a form's country list spells it
+
+linkedin_url: https://www.linkedin.com/in/example-samira
+github_url: https://github.com/example-samira
+portfolio_url: https://example.com/samira
+
+# May you work in this place? Key = country code (FR, MA, ...) or region (EU, UK, US).
+# A question is answered only when its place is listed here; otherwise it is yours.
+work_authorisation:
+  MA:
+    authorised: true
+    note: Moroccan citizen, no permit needed.
+  FR:
+    authorised: false
+    note: Needs a work permit and employer sponsorship.
+
+# Will you need an employer to sponsor a visa or work permit? true / false.
+# Leave it out (or null) and the assistant never answers that question.
+needs_visa_sponsorship: true
+
+notice_period: 1 month
+# salary_expectation: EUR 55,000 per year   # leave out and salary questions stay yours
+# pronouns: she/her
+
+# Questions that come up often. A form question that is nearly the same text
+# gets your answer. Sensitive questions are answered only if you list them here.
+extra_qa:
+  - question: Are you willing to relocate?
+    answer: Yes, to France.
+  - question: Are you open to working remotely?
+    answer: Yes.

@@ -6,10 +6,12 @@ Blocked paths:
 * a file named ``cv.md`` (any case) outside ``profiles/_example/``;
 * ``profiles/_example/.env`` and anything under ``profiles/_example/data/`` or
   ``profiles/_example/reports/``;
+* a file named ``answers.yaml`` or ``answers.yml`` (application answers, private) anywhere
+  except ``profiles/_example/``;
 * any file named ``.env`` or ``.env.<suffix>`` (``.env.example`` is allowed);
 * SQLite databases (``*.db``, ``*.db-wal``, ``*.db-shm``, ``*.db-journal``).
 
-``tests/fixtures/**`` is exempt from the profile and ``cv.md`` rules.
+``tests/fixtures/**`` is exempt from the profile, ``cv.md`` and ``answers.yaml`` rules.
 
 Usage: ``python scripts/check_private_files.py FILE...``. With no arguments it
 checks the staged files (``git diff --cached --name-only``), so it also works as
@@ -24,6 +26,7 @@ from collections.abc import Sequence
 from pathlib import PurePosixPath
 
 _DB_SUFFIXES = (".db", ".db-wal", ".db-shm", ".db-journal")
+_ANSWERS_NAMES = ("answers.yaml", "answers.yml")
 
 
 def _parts(path: str) -> tuple[str, ...]:
@@ -55,6 +58,8 @@ def blocked_reason(path: str) -> str | None:
             return f"generated data under profiles/_example/{rest[0]}/"
     if name.lower() == "cv.md" and not in_example:
         return "a CV file (only profiles/_example/cv.md may be committed)"
+    if name.lower() in _ANSWERS_NAMES and not in_example:
+        return "an answers file (only profiles/_example/answers.yaml may be committed)"
     return _generic_reason(name)
 
 

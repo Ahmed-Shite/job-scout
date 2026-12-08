@@ -35,3 +35,9 @@ profiles/*
 profiles/_example/.env
 profiles/_example/data
 profiles/_example/reports
+
+# Application answers and the browser profile are private; only the fictional example stays.
+**/answers.yaml
+**/answers.yml
+!profiles/_example/answers.yaml
+**/data/browser

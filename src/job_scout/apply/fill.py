@@ -261,7 +261,7 @@ def _plan_file(field: FormField, text: str, ctx: PlanContext) -> FieldPlan:
         return FieldPlan(field, Action.UPLOAD, file=ctx.cover_letter_pdf, origin=Origin.FILE)
     if _RESUME.search(text) or not text:
         if ctx.cv_pdf is None:
-            return _leave(field, "No cv.pdf available: print cv.html to PDF and attach it.")
+            return _leave(field, "No CV PDF available: print cv.html to PDF and attach it.")
         return FieldPlan(field, Action.UPLOAD, file=ctx.cv_pdf, origin=Origin.FILE)
     return _leave(field, "Other attachment: add it yourself if you need to.")
 

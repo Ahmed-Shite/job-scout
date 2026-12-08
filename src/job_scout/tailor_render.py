@@ -39,7 +39,8 @@ def render_html(
         keep_trailing_newline=True,
     )
     template = env.get_template("cv.html.j2")
-    return template.render(document=parse_document(markdown), kind=kind, title=title, lang=lang)
+    document = parse_document(markdown, contact=kind == "cv")
+    return template.render(document=document, kind=kind, title=title, lang=lang)
 
 
 def default_pdf_renderer() -> PdfRenderer | None:

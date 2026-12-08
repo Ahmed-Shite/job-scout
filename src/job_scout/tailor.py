@@ -1,7 +1,9 @@
 """Tailored CV, cover letter and notes for one job.
 
 ``tailor_package`` writes ``reports/tailored/<jobid>-<timestamp>/`` with ``cv.md``,
-``cv.html``, ``cv.pdf``, ``cover_letter.md``, ``cover_letter.pdf`` and ``notes.md``.
+``cv.html``, ``<First>-<Last>-CV.pdf``, ``cover_letter.md``,
+``<First>-<Last>-Cover-Letter.pdf`` and ``notes.md``. The documents are titled with the
+candidate's name, never the employer, because the title ends up in the PDF metadata.
 The CV text is sent to the AI provider but never logged.
 """
 
@@ -9,10 +11,12 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from job_scout.cv_markdown import parse_document
 from job_scout.interfaces import (
     Job,
     LLMProvider,
@@ -39,10 +43,12 @@ __all__ = [
     "TailoredFiles",
     "TailoredPackage",
     "build_tailor_prompt",
+    "candidate_name",
     "files_in",
     "find_existing_package",
     "is_placeholder_letter",
     "output_language",
+    "pdf_file_names",
     "split_cv_and_notes",
     "tailor_package",
 ]
@@ -247,6 +253,43 @@ def _generate(
 # --------------------------------------------------------------------------- files
 
 
+FALLBACK_CV_PDF: str = "cv.pdf"
+FALLBACK_LETTER_PDF: str = "cover_letter.pdf"
+_CV_PDF_GLOB = "*-CV.pdf"
+_LETTER_PDF_GLOB = "*-Cover-Letter.pdf"
+_MAX_NAME_WORDS = 5
+
+
+def candidate_name(cv_md: str) -> str:
+    """The first ``#`` heading of the CV as plain text (``""`` when there is none)."""
+    for block in parse_document(cv_md).header:
+        if block.kind == "h1":
+            return " ".join("".join(span.text for span in block.spans).split())
+    return ""
+
+
+def pdf_file_names(name: str) -> tuple[str, str]:
+    """``("Samira-El-Idrissi-CV.pdf", "Samira-El-Idrissi-Cover-Letter.pdf")`` for a name.
+
+    The name is reduced to ASCII letters and digits. When nothing is left the plain
+    ``cv.pdf`` and ``cover_letter.pdf`` are used.
+    """
+    folded = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    words = re.findall(r"[A-Za-z0-9]+", folded)[:_MAX_NAME_WORDS]
+    if not words:
+        return FALLBACK_CV_PDF, FALLBACK_LETTER_PDF
+    stem = "-".join(words)
+    return f"{stem}-CV.pdf", f"{stem}-Cover-Letter.pdf"
+
+
+def _find_pdf(folder: Path, pattern: str, fallback: str) -> Path | None:
+    named = sorted(folder.glob(pattern))
+    if named:
+        return named[0]
+    legacy = folder / fallback
+    return legacy if legacy.is_file() else None
+
+
 def _folder_for(reports_dir: Path, job: Job, now: datetime) -> Path:
     return reports_dir / "tailored" / f"{job.job_id}-{now.strftime('%Y%m%d-%H%M%S')}"
 
@@ -262,14 +305,13 @@ def find_existing_package(reports_dir: Path, job_id: str) -> TailoredFiles | Non
 
 def files_in(folder: Path) -> TailoredFiles:
     """Describe an existing tailored folder (a PDF counts only if the file exists)."""
-    cv_pdf, letter_pdf = folder / "cv.pdf", folder / "cover_letter.pdf"
     return TailoredFiles(
         folder=folder,
         cv_md=folder / "cv.md",
         cv_html=folder / "cv.html",
-        cv_pdf=cv_pdf if cv_pdf.is_file() else None,
+        cv_pdf=_find_pdf(folder, _CV_PDF_GLOB, FALLBACK_CV_PDF),
         letter_md=folder / "cover_letter.md",
-        letter_pdf=letter_pdf if letter_pdf.is_file() else None,
+        letter_pdf=_find_pdf(folder, _LETTER_PDF_GLOB, FALLBACK_LETTER_PDF),
         notes_md=folder / "notes.md",
     )
 
@@ -289,14 +331,21 @@ def tailor_package(
     folder = _folder_for(loaded.paths.reports_dir, job, now or utcnow())
     folder.mkdir(parents=True, exist_ok=True)
     lang = output_language(job, loaded.profile)
-    title = f"{job.title} at {job.company}"
-    cv_html = render_html(generated.cv_md, kind="cv", title=title, lang=lang)
-    letter_html = render_html(generated.letter_md, kind="letter", title=title, lang=lang)
+    name = candidate_name(generated.cv_md) or candidate_name(loaded.cv_text)
+    cv_html = render_html(
+        generated.cv_md,
+        kind="cv",
+        title=f"{name} \u2013 CV" if name else "Curriculum Vitae",
+        lang=lang,
+    )
+    letter_title = f"{name} \u2013 Cover letter" if name else "Cover letter"
+    letter_html = render_html(generated.letter_md, kind="letter", title=letter_title, lang=lang)
+    cv_pdf_name, letter_pdf_name = pdf_file_names(name)
     (folder / "cv.md").write_text(generated.cv_md + "\n", encoding="utf-8")
     (folder / "cv.html").write_text(cv_html, encoding="utf-8")
     (folder / "cover_letter.md").write_text(generated.letter_md + "\n", encoding="utf-8")
-    cv_error = write_pdf(cv_html, folder / "cv.pdf", renderer)
-    letter_error = write_pdf(letter_html, folder / "cover_letter.pdf", renderer)
+    cv_error = write_pdf(cv_html, folder / cv_pdf_name, renderer)
+    letter_error = write_pdf(letter_html, folder / letter_pdf_name, renderer)
     notes = render_notes(job, generated.notes, findings, score, ai_used=generated.ai_used)
     (folder / "notes.md").write_text(notes, encoding="utf-8")
     return TailoredPackage(

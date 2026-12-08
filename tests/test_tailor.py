@@ -25,8 +25,11 @@ from job_scout.tailor import (
     LETTER_SYSTEM_PROMPT,
     NOTES_MARKER,
     build_tailor_prompt,
+    candidate_name,
+    files_in,
     find_existing_package,
     output_language,
+    pdf_file_names,
     split_cv_and_notes,
     tailor_package,
 )
@@ -162,9 +165,18 @@ def test_package_layout_and_contents(make_job: Callable[..., Job], loaded: Loade
     package = tailor_package(job, loaded, provider, renderer=fake_renderer, now=NOW)
     files = package.files
     assert files.folder == loaded.paths.reports_dir / "tailored" / f"{job.job_id}-20261208-103000"
-    for name in ("cv.md", "cv.html", "cv.pdf", "cover_letter.md", "cover_letter.pdf", "notes.md"):
+    names = (
+        "cv.md",
+        "cv.html",
+        "Samira-El-Idrissi-CV.pdf",
+        "cover_letter.md",
+        "Samira-El-Idrissi-Cover-Letter.pdf",
+        "notes.md",
+    )
+    for name in names:
         assert (files.folder / name).is_file(), name
-    assert files.cv_pdf is not None and files.letter_pdf is not None
+    assert files.cv_pdf == files.folder / "Samira-El-Idrissi-CV.pdf"
+    assert files.letter_pdf == files.folder / "Samira-El-Idrissi-Cover-Letter.pdf"
     assert (files.folder / "cv.md").read_text(encoding="utf-8").startswith("<!-- Fictional CV")
     assert package.ai_used and package.pdf_message is None
     assert len(provider.calls) == 2 and len(package.responses) == 2
@@ -264,3 +276,73 @@ def test_cv_text_is_never_logged(
         tailor_package(make_job(), loaded, FakeProvider(), renderer=fake_renderer, now=NOW)
     assert "Kasbah" not in caplog.text and "Samira" not in caplog.text
     assert caplog.text
+
+
+# ------------------------------------------------------------------ names and titles
+
+
+def test_titles_use_the_candidate_not_the_employer(
+    make_job: Callable[..., Job], loaded: LoadedProfile
+) -> None:
+    job = make_job(title="Backend Engineer", company="Acme Secret Corp")
+    seen: dict[str, str] = {}
+
+    def spy(html: str, path: Path) -> None:
+        seen[path.name] = html
+        path.write_bytes(b"%PDF-1.4 fake")
+
+    package = tailor_package(job, loaded, FakeProvider(), renderer=spy, now=NOW)
+    cv_page = package.files.cv_html.read_text(encoding="utf-8")
+    assert "<title>Samira El Idrissi \u2013 CV</title>" in cv_page
+    assert (
+        "<title>Samira El Idrissi \u2013 Cover letter</title>"
+        in seen["Samira-El-Idrissi-Cover-Letter.pdf"]
+    )
+    assert "<title>Samira El Idrissi \u2013 CV</title>" in seen["Samira-El-Idrissi-CV.pdf"]
+    for html in (cv_page, *seen.values()):
+        assert "Acme" not in html and "Backend Engineer at" not in html
+
+
+def test_title_falls_back_without_a_name(
+    make_job: Callable[..., Job], loaded: LoadedProfile
+) -> None:
+    anonymous = LoadedProfile(
+        profile=loaded.profile, cv_text="## Summary\n\nHello.", paths=loaded.paths
+    )
+    package = tailor_package(make_job(), anonymous, MockProvider(), renderer=fake_renderer, now=NOW)
+    assert "<title>Curriculum Vitae</title>" in package.files.cv_html.read_text(encoding="utf-8")
+    assert package.files.cv_pdf == package.files.folder / "cv.pdf"
+    assert package.files.letter_pdf == package.files.folder / "cover_letter.pdf"
+
+
+def test_candidate_name_and_pdf_file_names() -> None:
+    assert (
+        candidate_name("<!-- c -->\n\n# **Zo\u00eb** O'Neil-Smith\n\ntext")
+        == "Zo\u00eb O'Neil-Smith"
+    )
+    assert candidate_name("## No title") == ""
+    assert pdf_file_names("Zo\u00eb O'Neil-Smith") == (
+        "Zoe-O-Neil-Smith-CV.pdf",
+        "Zoe-O-Neil-Smith-Cover-Letter.pdf",
+    )
+    assert pdf_file_names("\u738b\u82b3") == ("cv.pdf", "cover_letter.pdf")
+    assert pdf_file_names("") == ("cv.pdf", "cover_letter.pdf")
+
+
+def test_files_in_finds_named_and_legacy_pdfs(tmp_path: Path) -> None:
+    (tmp_path / "Ann-Lee-CV.pdf").write_bytes(b"x")
+    (tmp_path / "cover_letter.pdf").write_bytes(b"x")
+    files = files_in(tmp_path)
+    assert files.cv_pdf == tmp_path / "Ann-Lee-CV.pdf"
+    assert files.letter_pdf == tmp_path / "cover_letter.pdf"
+
+
+def test_cv_html_polish(make_job: Callable[..., Job], loaded: LoadedProfile) -> None:
+    package = tailor_package(make_job(), loaded, MockProvider(), renderer=None, now=NOW)
+    html = package.files.cv_html.read_text(encoding="utf-8")
+    assert 'href="mailto:samira.elidrissi@example.com"' in html
+    assert 'href="https://example.com/samira"' in html
+    assert '<span class="dates">2023 to today</span>' in html  # role first, dates after
+    assert html.index("Kasbah Payments") < html.index("2023 to today")
+    assert html.count('<span class="ci">') == 2  # only the line with a separator is split
+    assert '<div class="entry">' in html

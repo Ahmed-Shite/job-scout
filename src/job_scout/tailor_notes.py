@@ -19,7 +19,7 @@ CHECKLIST: tuple[str, ...] = (
     "Check every number and achievement. Remove anything you cannot back up in an interview.",
     "Check your contact details, links and the languages you list.",
     "Read cover_letter.md: company name, role, greeting and signature.",
-    "Open cv.pdf and check that it has one or two pages and nothing is cut off.",
+    "Open the CV PDF and check that it has one or two pages and nothing is cut off.",
     "Look at the list under 'Check: not found in your CV' and fix or remove each item.",
 )
 _NONE = "None found."

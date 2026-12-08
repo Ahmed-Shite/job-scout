@@ -482,8 +482,9 @@ def test_tailor_writes_pdfs_with_an_injected_renderer(
     result = invoke(ran, "tailor", job_id[:6], "-p", "_example")
     assert result.exit_code == 0, result.output
     folder = _tailored_folders(ran, job_id)[0]
-    assert (folder / "cv.pdf").is_file() and (folder / "cover_letter.pdf").is_file()
-    assert str(folder / "cv.pdf") in result.output
+    cv_pdf = folder / "Samira-El-Idrissi-CV.pdf"
+    assert cv_pdf.is_file() and (folder / "Samira-El-Idrissi-Cover-Letter.pdf").is_file()
+    assert str(cv_pdf) in result.output
 
 
 def test_tailor_warns_when_the_cv_contains_unknown_facts(

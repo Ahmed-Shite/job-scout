@@ -11,9 +11,11 @@ if [ "$#" -ne 1 ]; then
 fi
 
 profile="$1"
-# Letters, digits, underscore and hyphen only: no path or shell injection.
-if ! [[ "$profile" =~ ^[A-Za-z0-9_-]+$ ]]; then
-    echo "Invalid profile name '$profile': use letters, digits, '_' and '-' only." >&2
+# Same rule as the CLI (PROFILE_NAME_RE in profile_loader.py): lowercase letters,
+# numbers, '_' and '-', starting with a letter or number, at most 40 characters.
+# The built-in example profile "_example" is also accepted.
+if [ "$profile" != "_example" ] && ! [[ "$profile" =~ ^[a-z0-9][a-z0-9_-]{0,39}$ ]]; then
+    echo "Invalid profile name '$profile': use lowercase letters, numbers, '_' and '-' (max 40, start with a letter or number)." >&2
     exit 2
 fi
 
@@ -26,6 +28,12 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:
 if ! command -v uv >/dev/null 2>&1; then
     echo "uv not found. Install it from https://docs.astral.sh/uv/ and try again." >&2
     exit 127
+fi
+
+# Check the profile exists BEFORE creating any directory (a typo must not leave junk behind).
+if [ ! -f "profiles/$profile/profile.yaml" ]; then
+    echo "Profile '$profile' not found: profiles/$profile/profile.yaml does not exist. Create it with: uv run job-scout init $profile" >&2
+    exit 2
 fi
 
 log_dir="profiles/$profile/reports"

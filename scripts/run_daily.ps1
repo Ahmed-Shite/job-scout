@@ -12,9 +12,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Letters, digits, underscore and hyphen only: no path or shell injection.
-if ($ProfileName -notmatch '^[A-Za-z0-9_-]+$') {
-    [Console]::Error.WriteLine("Invalid profile name '$ProfileName': use letters, digits, '_' and '-' only.")
+# Same rule as the CLI (PROFILE_NAME_RE in profile_loader.py): lowercase letters,
+# numbers, '_' and '-', starting with a letter or number, at most 40 characters.
+# The built-in example profile "_example" is also accepted. -cnotmatch is
+# case-sensitive (plain -notmatch ignores case).
+if (($ProfileName -cne '_example') -and ($ProfileName -cnotmatch '^[a-z0-9][a-z0-9_-]{0,39}$')) {
+    [Console]::Error.WriteLine("Invalid profile name '$ProfileName': use lowercase letters, numbers, '_' and '-' (max 40, start with a letter or number).")
     exit 2
 }
 
@@ -26,6 +29,13 @@ $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     [Console]::Error.WriteLine('uv not found. Install it from https://docs.astral.sh/uv/ and try again.')
     exit 127
+}
+
+# Check the profile exists BEFORE creating any directory.
+$ProfileFile = Join-Path $RepoDir "profiles\$ProfileName\profile.yaml"
+if (-not (Test-Path -LiteralPath $ProfileFile -PathType Leaf)) {
+    [Console]::Error.WriteLine("Profile '$ProfileName' not found: profiles\$ProfileName\profile.yaml does not exist. Create it with: uv run job-scout init $ProfileName")
+    exit 2
 }
 
 $LogDir = Join-Path $RepoDir "profiles\$ProfileName\reports"

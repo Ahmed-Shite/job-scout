@@ -35,7 +35,7 @@ from job_scout.llm.cost import UsageTracker
 from job_scout.llm.mock_provider import MockProvider
 from job_scout.logging_setup import register_settings_secrets, suppress_litellm_noise
 from job_scout.notify import send_notifications
-from job_scout.report import render_digest, select_entries, write_digest
+from job_scout.report import render_digest, render_email_html, select_entries, write_digest
 from job_scout.scoring import Scorer
 from job_scout.sources import registry
 from job_scout.storage import SQLiteStorage
@@ -156,7 +156,7 @@ def _keep_latest_digest(ctx: _Context) -> bool:
     return True
 
 
-def _write_digest(ctx: _Context, entries: list[ScoredJob]) -> tuple[str, str] | None:
+def _write_digest(ctx: _Context, scored: list[ScoredJob]) -> tuple[str, str] | None:
     """Render and write the digest; returns ``(html, markdown)``, or None when kept as is."""
     if ctx.stats.scoring_failures and not ctx.stats.scored:
         # Scoring failed outright: an empty digest would claim "no matches". Keep what exists.
@@ -164,7 +164,8 @@ def _write_digest(ctx: _Context, entries: list[ScoredJob]) -> tuple[str, str] | 
         return None
     if _keep_latest_digest(ctx):
         return None
-    html, markdown = render_digest(entries, ctx.loaded.profile, ctx.stats)
+    # All scored jobs go in: the digest selects what to show and explains what it hid.
+    html, markdown = render_digest(scored, ctx.loaded.profile, ctx.stats)
     try:
         html_path, md_path = write_digest(
             html,
@@ -198,10 +199,17 @@ def _execute(
     kept = _hard_filter(ctx, _new_jobs(ctx, jobs))
     scored = _score(ctx, _prerank(ctx, kept), settings.max_cost_usd_per_run)
     entries = _digest_entries(ctx, scored)
-    written = _write_digest(ctx, entries)
+    written = _write_digest(ctx, scored)
     if send and ctx.persist and written is not None:
         html, markdown = written
-        delivered = send_notifications(ctx.loaded.profile, settings, entries, html, markdown)
+        email_html = (
+            render_email_html(scored, ctx.loaded.profile, stats)
+            if ctx.loaded.profile.notify.email
+            else None
+        )
+        delivered = send_notifications(
+            ctx.loaded.profile, settings, entries, html, markdown, email_html=email_html
+        )
         logger.info("notified channels=%s", ",".join(delivered) or "none")
     stats.finished_at = utcnow()
     if ctx.persist:

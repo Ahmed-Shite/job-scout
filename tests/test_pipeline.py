@@ -274,15 +274,21 @@ def test_notifications_get_the_digest_entries(
     captured: dict[str, Any] = {}
 
     def fake(
-        profile: Profile, settings: Settings, entries: Sequence[Any], html: str, md: str
+        profile: Profile,
+        settings: Settings,
+        entries: Sequence[Any],
+        html: str,
+        md: str,
+        email_html: str | None = None,
     ) -> list[str]:
-        captured.update(entries=list(entries), html=html, md=md)
+        captured.update(entries=list(entries), html=html, md=md, email_html=email_html)
         return ["email"]
 
     monkeypatch.setattr(pipeline, "send_notifications", fake)
     result = run_pipeline_detailed(loaded, Settings(), sources=demo, provider=MockProvider())
     assert captured["entries"] == result.entries
     assert "<html" in captured["html"].lower()
+    assert captured["email_html"] is None  # email is off in this profile: no variant rendered
 
 
 def test_scoring_failures_are_not_marked_seen_and_are_retried(

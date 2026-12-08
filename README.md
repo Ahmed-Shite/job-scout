@@ -105,11 +105,13 @@ strength. Below is the start of the real Markdown digest that
 Every card names its source, which some job boards require.
 
 ```markdown
-# job-scout digest for \_example
+# Job digest for \_example
 
-2026-12-08 18:26 UTC | fetched 26 | new 26 | scored 14 | shown 12
+2026-12-08 19:12 UTC | fetched 26 | new 26 | scored 14 | shown 12
 
-AI: mock / mock/deterministic, 29,832 tokens, $0.0000
+Not shown: 2 scored below 50.
+
+AI model mock/deterministic, 29,958 tokens, cost $0.00
 
 > AI assessment, verify before applying. Scores are a guide, not a verdict.
 
@@ -122,8 +124,7 @@ Score 80 and above. Worth applying to soon.
 - Company: Lumenfield Systems
 - Location: Paris, France (Hybrid)
 - Salary: EUR 65,000 - 85,000 / year
-- Source: Demo, posted 2026-12-06
-- Seniority: Level unclear
+- Via Demo, posted 2026-12-06
 
 This is a mock score based on keyword overlap between your skills and the posting. Switch to a real AI provider for a genuine assessment.
 
@@ -136,14 +137,17 @@ Id `94c43b8a`. Shortlist: `job-scout mark 94c43b8a shortlisted --profile _exampl
 - Company: Pinecone Parcel
 - Location: Remote (Worldwide) (Remote)
 - Salary: USD 55,000 - 75,000 / year
-- Source: Demo, posted 2026-12-06
-- Seniority: Level unclear
+- Via Demo, posted 2026-12-06
 
 This is a mock score based on keyword overlap between your skills and the posting. Switch to a real AI provider for a genuine assessment.
 
 Matched skills: Python, PostgreSQL, Docker, REST APIs, AWS
 
 Id `adac2d48`. Shortlist: `job-scout mark adac2d48 shortlisted --profile _example`. Draft: `job-scout tailor adac2d48 --profile _example`
+
+## Good matches (7)
+
+Score 65 to 79. Solid fit with some gaps.
 
 (more jobs follow in the real digest)
 ```

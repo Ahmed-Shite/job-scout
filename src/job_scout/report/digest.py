@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from jinja2 import Environment, PackageLoader
 
 from job_scout.interfaces import (
+    TIER_STRETCH_MIN,
     Job,
     Profile,
     RemoteType,
@@ -36,7 +37,7 @@ _TIER_ORDER: tuple[Tier, ...] = (Tier.STRONG, Tier.GOOD, Tier.STRETCH)
 _TIER_LABELS: dict[Tier, str] = {
     Tier.STRONG: "Strong matches",
     Tier.GOOD: "Good matches",
-    Tier.STRETCH: "Stretch",
+    Tier.STRETCH: "Stretch matches",
 }
 _TIER_BLURBS: dict[Tier, str] = {
     Tier.STRONG: "Score 80 and above. Worth applying to soon.",
@@ -93,6 +94,8 @@ class CardView:
     seniority: str
     short_id: str
     mark_cmd: str
+    mark_head: str  # ``mark_cmd`` without the trailing ``--profile`` option, for wrapping
+    mark_opt: str
     tailor_cmd: str
 
 
@@ -186,6 +189,8 @@ def _card(entry: ScoredJob, profile_name: str) -> CardView:
         seniority=_SENIORITY_TEXT.get(result.seniority_match, ""),
         short_id=short_id,
         mark_cmd=f"job-scout mark {short_id} shortlisted{profile_opt}",
+        mark_head=f"job-scout mark {short_id} shortlisted",
+        mark_opt=profile_opt.strip(),
         tailor_cmd=f"job-scout tailor {short_id}{profile_opt}",
     )
 
@@ -207,13 +212,29 @@ def build_sections(entries: Sequence[ScoredJob], profile_name: str) -> list[Sect
     return sections
 
 
+def _format_cost(cost: float | None, tokens: int) -> str:
+    if cost is None:
+        return "cost unknown" if tokens else "no AI cost"
+    if 0 < cost < 0.005:
+        return "under $0.01"
+    return f"${cost:.2f}"
+
+
 def _cost_line(stats: RunStats) -> str:
     tokens = stats.usage.total_tokens
-    if stats.cost_usd is None:
-        cost = "cost unknown" if tokens else "no AI cost"
-    else:
-        cost = f"${stats.cost_usd:.4f}"
-    return f"AI: {stats.provider} / {stats.model}, {tokens:,} tokens, {cost}"
+    return f"AI model {stats.model}, {tokens:,} tokens, cost {_format_cost(stats.cost_usd, tokens)}"
+
+
+def hidden_note(entries: Sequence[ScoredJob], limit: int) -> str:
+    """Say why some scored jobs are not in the digest; empty when all of them are shown."""
+    below = sum(1 for e in entries if e.tier is Tier.LOW)
+    over_cap = max(0, len(entries) - below - limit)
+    parts: list[str] = []
+    if below:
+        parts.append(f"{below} scored below {TIER_STRETCH_MIN}")
+    if over_cap:
+        parts.append(f"{over_cap} more cut by the cap of {limit} per digest")
+    return f"Not shown: {', '.join(parts)}." if parts else ""
 
 
 def _make_env(*, html: bool) -> Environment:
@@ -240,6 +261,7 @@ def _context(entries: Sequence[ScoredJob], profile: Profile, stats: RunStats) ->
         "cost_line": _cost_line(stats),
         "sections": build_sections(shown, profile.name),
         "shown": len(shown),
+        "hidden_note": hidden_note(entries, profile.results_per_digest),
     }
 
 
@@ -251,6 +273,17 @@ def render_digest(
     html = _make_env(html=True).get_template("digest.html.j2").render(**context)
     markdown = _make_env(html=False).get_template("digest.md.j2").render(**context)
     return html, markdown
+
+
+def render_email_html(entries: Sequence[ScoredJob], profile: Profile, stats: RunStats) -> str:
+    """Render the email variant: literal colours and inline styles, no CSS variables.
+
+    Gmail and Outlook ignore ``var(--x)`` and often drop ``<style>`` blocks, so every
+    essential style sits on the element itself. Same data, escaping and link rule as
+    ``render_digest``; the file written to disk stays the browser version.
+    """
+    context = _context(entries, profile, stats)
+    return _make_env(html=True).get_template("digest_email.html.j2").render(**context)
 
 
 def write_digest(

@@ -39,7 +39,8 @@ def test_unclear_level_is_not_shown(
     assert ("Seniority:" in markdown) is shown
 
 
-def test_separator_is_attached_to_the_end_of_the_previous_item() -> None:
+def test_separators_are_dividers_clipped_at_line_start() -> None:
+    """Dividers are left borders of ``li`` clipped by the wrapper, so no line ends with one."""
     from job_scout.report.digest import _make_env
 
     css = (
@@ -52,10 +53,12 @@ def test_separator_is_attached_to_the_end_of_the_previous_item() -> None:
             cost_line="",
             sections=[],
             shown=0,
+            hidden_note="",
         )
     )
-    assert ".meta li:not(:last-child)::after" in css
-    assert ".meta li + li::before" not in css
+    assert ".meta-wrap { overflow: hidden;" in css
+    assert ".meta li { padding: 0 10px; border-left:" in css
+    assert "::after" not in css
 
 
 def test_select_entries_is_the_single_selection_rule(

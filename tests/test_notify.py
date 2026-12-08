@@ -278,6 +278,22 @@ def test_email_delivered_with_subject(
     assert message["Subject"] == "job-scout: 2 new matches for sample"
 
 
+def test_email_sends_the_email_variant_when_given(
+    sample_profile: Profile, fake_smtp: type[FakeSMTP], scored: Callable[..., ScoredJob]
+) -> None:
+    profile = _profile(sample_profile, email=True)
+    delivered = send_notifications(
+        profile, _settings(), [scored(80)], "<p>browser</p>", "m", email_html="<p>inline</p>"
+    )
+    assert delivered == ["email"]
+    message = fake_smtp.instances[0].message
+    assert message is not None
+    html_part = message.get_body(preferencelist=("html",))
+    assert html_part is not None
+    body = html_part.get_content()
+    assert "inline" in body and "browser" not in body
+
+
 def test_errors_are_swallowed(
     sample_profile: Profile,
     monkeypatch: pytest.MonkeyPatch,

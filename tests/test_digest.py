@@ -21,7 +21,7 @@ from job_scout.interfaces import (
     SeniorityMatch,
     TokenUsage,
 )
-from job_scout.report import latest_digest, render_digest, write_digest
+from job_scout.report import latest_digest, render_digest, render_email_html, write_digest
 from job_scout.report.digest import format_salary, md_escape, md_url, safe_url
 
 STARTED = datetime(2026, 3, 4, 9, 30, 15, tzinfo=UTC)
@@ -79,7 +79,7 @@ def test_tier_grouping_and_ordering(
     expected = ["Top Role", "Strong Role", "Good Role", "Stretch Role"]
     for text in (html, md):
         assert _titles_in_order(text, expected) == expected
-    assert html.index("Strong matches") < html.index("Good matches") < html.index("Stretch")
+    assert html.index("Strong matches") < html.index("Good matches") < html.index("Stretch matches")
     assert "Strong matches (2)" in html
     assert "## Strong matches (2)" in md
 
@@ -117,7 +117,7 @@ def test_header_counts_and_cost(
     assert "<b>120</b><span>fetched</span>" in html
     assert "<b>45</b><span>new</span>" in html
     assert "<b>30</b><span>scored</span>" in html
-    assert "10,500 tokens" in html and "$0.0123" in html
+    assert "10,500 tokens" in html and "cost $0.01" in html and "$0.0123" not in html
     assert "fetched 120" in md and "new 45" in md and "scored 30" in md
     assert sample_profile.name in html
 
@@ -127,6 +127,69 @@ def test_unknown_cost_and_free_runs(sample_profile: Profile) -> None:
     free = RunStats(profile="p")
     assert "cost unknown" in render_digest([], sample_profile, unknown)[0]
     assert "no AI cost" in render_digest([], sample_profile, free)[0]
+
+
+@pytest.mark.parametrize(
+    ("cost", "text"),
+    [(0.0, "cost $0.00"), (0.002, "cost under $0.01"), (0.0123, "cost $0.01"), (1.5, "cost $1.50")],
+)
+def test_cost_is_plain_with_two_decimals(sample_profile: Profile, cost: float, text: str) -> None:
+    run = RunStats(profile="p", model="mock/deterministic", cost_usd=cost)
+    html, md = render_digest([], sample_profile, run)
+    assert text in html and text in md
+    assert html.count("mock/deterministic") == 1
+    assert "AI: mock /" not in html
+
+
+def test_hidden_jobs_are_explained(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    profile = sample_profile.model_copy(update={"results_per_digest": 2})
+    entries = [scored(90), scored(80), scored(70), scored(30), scored(20)]
+    html, md = render_digest(entries, profile, stats)
+    note = "Not shown: 2 scored below 50, 1 more cut by the cap of 2 per digest."
+    assert note in html and note in md
+    assert "Not shown" not in render_digest([scored(90)], sample_profile, stats)[0]
+
+
+def test_profile_heading_source_label_and_score_markup(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    html, md = render_digest([scored(92, source="remotive")], sample_profile, stats)
+    assert f"Job digest for {sample_profile.name}" in html
+    assert md.startswith("# Job digest for ")
+    assert "via Remotive" in html and "Via Remotive" in md
+    assert '<span aria-hidden="true">92</span>' in html
+    assert '<span class="sr-only">Score 92 out of 100</span>' in html
+    assert "user-select: all" in html and "<code>job-scout mark" in html
+
+
+def test_email_variant_has_no_css_variables_and_inline_tier_colours(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    entries = [scored(90, title="A"), scored(70, title="B"), scored(55, title="C")]
+    html = render_email_html(entries, sample_profile, stats)
+    assert "var(" not in html and "(--" not in html
+    for colour in ("#14602f", "#1d4f8c", "#85540a"):
+        assert re.search(rf'style="[^"]*(background|border-left)[^"]*{colour}', html)
+    assert html.count("border-left:5px solid") == 3
+    assert "Stretch matches (1)" in html and "via " in html
+
+
+def test_email_variant_escapes_untrusted_text_and_links(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    evil = "<script>alert('x')</script>"
+    entry = scored(88, title=evil, company="<img src=x onerror=alert(1)>")
+    entry.result.fit_summary = evil
+    entry.result.matched_skills.append(evil)
+    bad = scored(75, title="Sneaky")
+    bad = bad.model_copy(update={"job": bad.job.model_copy(update={"url": "javascript:alert(1)"})})
+    html = render_email_html([entry, bad], sample_profile, stats)
+    assert "<script" not in html.lower()
+    assert "<img src=x" not in html
+    assert "&lt;script&gt;alert" in html
+    assert 'href="javascript' not in html and "Sneaky" in html
 
 
 def test_card_contents(
@@ -151,7 +214,10 @@ def test_card_contents(
     for needle in ("Globex", "Lyon, France", "Hybrid", "EUR 60,000 - 80,000 / year", "2026-03-01"):
         assert needle in html
         assert needle in md
-    assert f"job-scout mark {short} shortlisted --profile sample" in html
+    assert (
+        f"job-scout mark {short} shortlisted" in html
+        and '<span class="nb">--profile sample</span>' in html
+    )
     assert f"job-scout tailor {short}" in md
     assert "Kubernetes" in html and "Level fits" in html
 

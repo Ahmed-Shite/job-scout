@@ -113,11 +113,12 @@ the public names with exact signatures. Anything not listed is private
 | `sources/rekrute.py` | Rekrute.com HTML scraper (MA) | `class RekruteSource`; `SOURCE`; `parse(html: str) -> list[Job]` | WP6 |
 | `sources/emploi_ma.py` | Emploi.ma HTML scraper (MA) | `class EmploiMaSource`; `SOURCE`; `parse(html: str) -> list[Job]` | WP7 |
 | `data/demo_jobs.json` | ~25 fictional jobs (fictional companies, `example.com` URLs) for the demo source | | WP-S0 |
-| `report/__init__.py` | Re-exports | `render_digest`, `write_digest`, `latest_digest` | WP9b |
-| `report/digest.py` | Render + write digests | `render_digest(entries: Sequence[ScoredJob], profile: Profile, stats: RunStats) -> tuple[str, str]` (html, markdown); `write_digest(html: str, markdown: str, reports_dir: Path, *, started_at: datetime, dry_run: bool = False) -> tuple[Path, Path]`; `latest_digest(reports_dir: Path) -> Path \| None` | WP9b |
+| `report/__init__.py` | Re-exports | `render_digest`, `render_email_html`, `write_digest`, `latest_digest` | WP9b |
+| `report/digest.py` | Render + write digests | `render_digest(entries: Sequence[ScoredJob], profile: Profile, stats: RunStats) -> tuple[str, str]` (html, markdown); `render_email_html(entries: Sequence[ScoredJob], profile: Profile, stats: RunStats) -> str` (email variant); `write_digest(html: str, markdown: str, reports_dir: Path, *, started_at: datetime, dry_run: bool = False) -> tuple[Path, Path]`; `latest_digest(reports_dir: Path) -> Path \| None` | WP9b |
 | `report/templates/digest.html.j2` | Self-contained HTML (inline CSS, no JS, no external assets, mobile-friendly) | | WP9b |
+| `report/templates/digest_email.html.j2` | Email variant: literal light-theme colours and inline styles, no CSS variables | | WP9b |
 | `report/templates/digest.md.j2` | Markdown digest | | WP9b |
-| `notify/__init__.py` | Fan-out to enabled channels | `send_notifications(profile: Profile, settings: Settings, entries: Sequence[ScoredJob], html: str, markdown: str) -> list[str]` (channels delivered; never raises) | WP9b |
+| `notify/__init__.py` | Fan-out to enabled channels | `send_notifications(profile: Profile, settings: Settings, entries: Sequence[ScoredJob], html: str, markdown: str, email_html: str | None = None) -> list[str]` (channels delivered; never raises; the email carries `email_html` when given, else `html`) | WP9b |
 | `notify/email_smtp.py` | SMTP delivery (named to avoid shadowing stdlib `email`) | `send_email(settings: Settings, subject: str, html: str, text: str) -> None` (raises `NotifyError`) | WP9b |
 | `notify/telegram.py` | Telegram Bot API delivery | `format_telegram_messages(entries: Sequence[ScoredJob], top_n: int) -> list[str]`; `send_telegram(settings: Settings, entries: Sequence[ScoredJob], top_n: int, *, transport: httpx.BaseTransport \| None = None) -> None` (raises `NotifyError`) | WP9b |
 | `tailor.py` | Tailored CV summary + cover letter draft | `TAILOR_SYSTEM_PROMPT: str`; `DRAFT_BANNER: str`; `build_tailor_prompt(job: Job, profile: Profile, cv_text: str, score: ScoreResult \| None) -> str`; `tailor_job(job: Job, loaded: LoadedProfile, provider: LLMProvider, score: ScoreResult \| None = None) -> tuple[str, LLMResponse]`; `write_tailored(markdown: str, reports_dir: Path, job: Job) -> Path` | WP9b |
@@ -187,7 +188,7 @@ error behaviour.
 | 6 | Hard filter | `filters.apply_hard_filters(new_jobs, profile, now=now)` | -> kept, `list[FilteredOut]`; each rejected job: `storage.mark_seen(id, SeenOutcome.FILTERED, reason)` | Never raises |
 | 7 | Pre-rank | `prerank.prerank(kept, profile, profile.prerank_top_k)` | -> `list[PrerankedJob]` (top K), cut `list[Job]`; each cut job: `mark_seen(id, PRERANK_CUT)` | Never raises |
 | 8 | AI score | `Scorer(provider, loaded, cache=cache, tracker=tracker, max_cost_usd=settings.max_cost_usd_per_run).score_many(ranked)` | -> `ScoringOutcome`; each scored job: `storage.save_score(scored, run_id)` + `mark_seen(id, SCORED)` | Never raises per job: an `LLMError`/`ScoreParseError` logs a warning, the job lands in `failed` and is **not** marked seen (retried next run). Scoring **stops early** after a fatal AI error (rejected key, unknown model) or `MAX_CONSECUTIVE_LLM_ERRORS` (3) errors in a row: jobs not attempted stay unseen (cached ones are still served) and are retried next run. Budget hit: remaining jobs are skipped (not seen), warning logged |
-| 9 | Digest | entries = scored jobs of this run with tier != `LOW`, sorted by score desc, first `profile.results_per_digest`; `report.render_digest(entries, profile, stats)` then `report.write_digest(html, md, paths.reports_dir, started_at=stats.started_at, dry_run=dry_run)` | -> 2 file paths | `OSError` on write is wrapped as `JobScoutError("Could not write digest ...")`. **Exception:** if this run scored zero jobs (`stats.scored == 0`) and `latest.html` / `latest.md` already exist, nothing is written (no empty timestamped digest, `latest.*` untouched), `stats.digest_unchanged = True` and `stats.digest_html/md` point at the existing `latest.*`; the CLI prints "No new jobs since the last run; latest digest unchanged: <path>" and step 10 is skipped. The first-ever run with nothing found still writes the friendly empty-state digest |
+| 9 | Digest | entries = scored jobs of this run with tier != `LOW`, sorted by score desc, first `profile.results_per_digest`; `report.render_digest(scored, profile, stats)` (given every scored job: it applies the selection itself and says why jobs were hidden) then `report.write_digest(html, md, paths.reports_dir, started_at=stats.started_at, dry_run=dry_run)` | -> 2 file paths | `OSError` on write is wrapped as `JobScoutError("Could not write digest ...")`. **Exception:** if this run scored zero jobs (`stats.scored == 0`) and `latest.html` / `latest.md` already exist, nothing is written (no empty timestamped digest, `latest.*` untouched), `stats.digest_unchanged = True` and `stats.digest_html/md` point at the existing `latest.*`; the CLI prints "No new jobs since the last run; latest digest unchanged: <path>" and step 10 is skipped. The first-ever run with nothing found still writes the friendly empty-state digest |
 | 10 | Notify | `notify.send_notifications(profile, settings, entries, html, md)` only if `send and not dry_run` | -> channels delivered | Never raises (each channel's `NotifyError` is logged as a warning) |
 | 11 | Finish | fill `stats` from tracker/outcome, `storage.finish_run(stats)` (skipped in dry run); close storage/cache **only if `run_pipeline` created them** | -> `RunStats` | |
 
@@ -299,14 +300,20 @@ completion; `cost_usd = 0.0`. Increments `calls`.
 templates loaded with `PackageLoader("job_scout.report", "templates")`. HTML is
 one file: inline CSS, no JavaScript, no external fonts/images, readable at
 360 px wide, links `rel="noopener noreferrer"`. Content: header (profile name,
-run time, counts, tokens, cost, provider/model), "AI assessment, verify before
-applying" notice, then sections Strong / Good / Stretch, each card: title
-(link), company, location, remote type, source, posted date, salary, score,
+run time, counts, a "Not shown" note when scored jobs were left out (below 50, or over the
+`results_per_digest` cap), model, tokens, cost as `$0.00`), "AI assessment, verify before
+applying" notice, then sections Strong matches / Good matches / Stretch matches, each card: title
+(link), company, location, remote type, "via <source>", posted date, salary, score,
 fit summary, matched / missing skills, red flags, seniority match, and the
-8-char id with the `mark` / `tailor` commands to copy. Empty run: a friendly
+8-char id with the `mark` command in its own click-to-select block (Markdown also has `tailor`). Empty run: a friendly
 "No new matching jobs this run" message. Never includes CV text. Files:
 `reports/digest-YYYYMMDD-HHMMSS.{html,md}` (UTC) and a copy at
 `reports/latest.{html,md}`; dry run uses `reports/dry-run/` with the same names.
+
+**Email variant.** `render_email_html` uses `digest_email.html.j2`: same data, autoescape and
+http/https-only links, but Gmail and Outlook ignore CSS variables, so every colour is a literal
+light-theme value inlined on the element. `pipeline` renders it only when `notify.email` is on and
+passes it to `send_notifications(..., email_html=...)`; the file on disk stays the browser version.
 
 **Notify.** Only when `profile.notify.email` / `.telegram` is true **and**
 `settings.email_configured` / `.telegram_configured`. Email subject:

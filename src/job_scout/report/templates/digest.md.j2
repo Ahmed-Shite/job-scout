@@ -1,6 +1,10 @@
-# job-scout digest for {{ profile_name | md }}
+# Job digest for {{ profile_name | md }}
 
 {{ run_date }} | fetched {{ stats.fetched }} | new {{ stats.new_jobs }} | scored {{ stats.scored }} | shown {{ shown }}
+{% if hidden_note %}
+
+{{ hidden_note | md }}
+{% endif %}
 
 {{ cost_line | md }}
 
@@ -31,7 +35,7 @@ Nothing scored 50 or higher among the new postings. Check again after the next r
 {% if c.salary %}
 - Salary: {{ c.salary | md }}
 {% endif %}
-- Source: {{ c.source | md }}{% if c.posted %}, posted {{ c.posted }}{% endif %}
+- Via {{ c.source | md }}{% if c.posted %}, posted {{ c.posted }}{% endif %}
 
 {% if c.seniority %}
 - Seniority: {{ c.seniority }}

@@ -30,8 +30,13 @@ def send_notifications(
     entries: Sequence[ScoredJob],
     html: str,
     markdown: str,
+    email_html: str | None = None,
 ) -> list[str]:
-    """Deliver to every enabled channel; returns channels delivered, never raises."""
+    """Deliver to every enabled channel; returns channels delivered, never raises.
+
+    ``email_html`` is the email-safe variant (literal colours, inline styles); when it is
+    None the email falls back to ``html``.
+    """
     delivered: list[str] = []
     count = sum(1 for e in entries if e.tier is not Tier.LOW)
     if profile.notify.email:
@@ -39,7 +44,9 @@ def send_notifications(
             logger.warning("notify skipped channel=email reason=SMTP settings incomplete")
         else:
             subject = f"job-scout: {count} new matches for {profile.name}"
-            if _attempt("email", lambda: send_email(settings, subject, html, markdown)):
+            if _attempt(
+                "email", lambda: send_email(settings, subject, email_html or html, markdown)
+            ):
                 delivered.append("email")
     if profile.notify.telegram:
         if not settings.telegram_configured:

@@ -316,7 +316,7 @@ def test_report_markdown(ran: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli.webbrowser, "open", lambda url: pytest.fail("must not open"))
     result = invoke(ran, "report", "-p", "_example", "--markdown")
     assert result.exit_code == 0
-    assert "job-scout digest" in result.output
+    assert "Job digest for" in result.output
 
 
 def test_report_markdown_missing_file(ran: Path) -> None:

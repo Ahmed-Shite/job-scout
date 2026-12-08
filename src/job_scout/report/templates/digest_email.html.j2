@@ -1,0 +1,89 @@
+{#- Email variant of the digest. Gmail and Outlook ignore CSS variables and often drop <style>,
+    so every colour is a literal light-theme value and every essential style is inline. -#}
+{% set ink = "#1d1c1a" %}
+{% set muted = "#5b5951" %}
+{% set line = "#e0dcd0" %}
+{% set chip = "#efece3" %}
+{% set link = "#14424f" %}
+{% set tiers = {"strong": "#14602f", "good": "#1d4f8c", "stretch": "#85540a"} %}
+{% set serif = "Georgia, 'Times New Roman', serif" %}
+{% set sans = "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job digest for {{ profile_name }}, {{ run_date }}</title>
+<style>
+/* Progressive enhancement only: the digest looks right without this block. */
+@media (max-width: 480px) { .wrap { padding: 12px 8px !important; } }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f5f3ee;color:{{ ink }};font-family:{{ sans }};font-size:16px;line-height:1.55;">
+<div class="wrap" style="max-width:700px;margin:0 auto;padding:24px 14px 40px;">
+<div style="border-bottom:2px solid {{ ink }};padding-bottom:16px;margin-bottom:8px;">
+  <p style="margin:0 0 6px;font-size:14px;color:{{ muted }};">job-scout, {{ run_date }}</p>
+  <h1 style="margin:0;font:600 28px/1.2 {{ serif }};color:{{ ink }};">Job digest for {{ profile_name }}</h1>
+  <p style="margin:14px 0 0;font-size:15px;color:{{ ink }};"><b>{{ stats.fetched }}</b> fetched &nbsp;&middot;&nbsp; <b>{{ stats.new_jobs }}</b> new &nbsp;&middot;&nbsp; <b>{{ stats.scored }}</b> scored &nbsp;&middot;&nbsp; <b>{{ shown }}</b> shown</p>
+  {% if hidden_note %}<p style="margin:8px 0 0;font-size:13px;color:{{ muted }};">{{ hidden_note }}</p>{% endif %}
+  <p style="margin:12px 0 0;font-size:13px;color:{{ muted }};">{{ cost_line }}</p>
+  <p style="margin:16px 0 0;padding:10px 14px;border-left:3px solid {{ muted }};background:{{ chip }};font-size:14px;color:{{ ink }};">AI assessment, verify before applying. Scores are a guide, not a verdict.</p>
+</div>
+{% if not sections %}
+<div style="margin-top:32px;padding:24px 18px;background:#fffefb;border:1px dashed {{ line }};border-radius:6px;text-align:center;">
+  <h2 style="margin:0 0 8px;font:600 22px/1.3 {{ serif }};color:{{ ink }};">No new matching jobs this run</h2>
+  <p style="margin:0;color:{{ muted }};">Nothing scored 50 or higher among the new postings. Check again after the next run, or widen the profile with more target titles or sources.</p>
+</div>
+{% endif %}
+{% for section in sections %}
+{% set color = tiers[section.key] %}
+<div style="margin-top:32px;">
+  <h2 style="margin:0;font:600 22px/1.3 {{ serif }};color:{{ ink }};">{{ section.label }} ({{ section.cards | length }})</h2>
+  <p style="margin:2px 0 12px;font-size:14px;color:{{ muted }};">{{ section.blurb }}</p>
+  {% for c in section.cards %}
+  <div style="background:#fffefb;border:1px solid {{ line }};border-left:5px solid {{ color }};border-radius:6px;padding:14px;margin:0 0 14px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+      <tr>
+        <td width="52" valign="top" style="width:52px;padding:0;">
+          <div role="img" aria-label="Score {{ c.score }} out of 100" style="width:42px;height:42px;line-height:42px;border-radius:21px;background:{{ color }};color:#ffffff;text-align:center;font:700 18px/42px {{ serif }};">{{ c.score }}</div>
+        </td>
+        <td valign="top" style="padding:0;">
+          <h3 style="margin:0;font:600 19px/1.3 {{ serif }};color:{{ ink }};">{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener noreferrer" style="color:{{ link }};text-decoration:underline;">{{ c.title }}</a>{% else %}{{ c.title }}{% endif %}</h3>
+          <p style="margin:2px 0 0;font-weight:600;color:{{ ink }};">{{ c.company }}</p>
+        </td>
+      </tr>
+    </table>
+    <p style="margin:8px 0 0;font-size:14px;color:{{ muted }};">
+      {%- if c.location %}<span style="display:inline-block;margin-right:14px;">{{ c.location }}</span>{% endif %}
+      {%- if c.remote %}<span style="display:inline-block;margin-right:14px;">{{ c.remote }}</span>{% endif %}
+      {%- if c.salary %}<span style="display:inline-block;margin-right:14px;">{{ c.salary }}</span>{% endif %}
+      <span style="display:inline-block;margin-right:14px;">via {{ c.source }}</span>
+      {%- if c.posted %}<span style="display:inline-block;margin-right:14px;">Posted {{ c.posted }}</span>{% endif %}
+      {%- if c.seniority %}<span style="display:inline-block;margin-right:14px;">{{ c.seniority }}</span>{% endif %}
+    </p>
+    {% if not c.url %}<p style="margin:4px 0 0;font-size:14px;color:{{ muted }};">Link not shown (unsupported address): {{ c.raw_url }}</p>{% endif %}
+    <p style="margin:12px 0 0;color:{{ ink }};">{{ c.summary }}</p>
+    {% if c.matched %}
+    <p style="margin:12px 0 0;font-size:13px;color:{{ muted }};">Matched<br>
+      {%- for s in c.matched %}<span style="display:inline-block;margin:4px 6px 0 0;padding:1px 10px;background:{{ chip }};border:1px solid {{ line }};border-radius:999px;color:{{ ink }};">{{ s }}</span>{% endfor %}</p>
+    {% endif %}
+    {% if c.missing %}
+    <p style="margin:10px 0 0;font-size:13px;color:{{ muted }};">Missing<br>
+      {%- for s in c.missing %}<span style="display:inline-block;margin:4px 6px 0 0;padding:1px 10px;border:1px dashed {{ muted }};border-radius:999px;color:{{ muted }};">{{ s }}</span>{% endfor %}</p>
+    {% endif %}
+    {% if c.red_flags %}
+    <p style="margin:12px 0 4px;font-size:13px;font-weight:600;color:#9a1b1b;">Red flags</p>
+    <ul style="margin:0;padding:8px 12px 8px 28px;background:#fbeceb;color:#9a1b1b;border-radius:4px;font-size:14px;">{% for f in c.red_flags %}<li>{{ f }}</li>{% endfor %}</ul>
+    {% endif %}
+    <div style="margin-top:14px;padding-top:10px;border-top:1px solid {{ line }};font-size:13px;color:{{ muted }};">
+      <p style="margin:0;">Id {{ c.short_id }}. Shortlist it (copy the command):</p>
+      <p style="margin:6px 0 0;padding:6px 10px;background:{{ chip }};border-radius:4px;color:{{ ink }};font-family:Menlo, Consolas, 'Courier New', monospace;font-size:13px;line-height:1.5;word-wrap:break-word;">{{ c.mark_head }}{% if c.mark_opt %} <span style="white-space:nowrap;">{{ c.mark_opt }}</span>{% endif %}</p>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+<p style="margin:36px 0 0;font-size:13px;color:{{ muted }};">Generated by job-scout. It never applies to anything: you decide.</p>
+</div>
+</body>
+</html>

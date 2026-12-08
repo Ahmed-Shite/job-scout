@@ -30,7 +30,10 @@ guard = _load()
         "profiles/_example/profile.yaml",
         "profiles/_example/.env.example",
         "src/x.py",
-        "docs/profiles/notes.md",
+        "tests/fixtures/rekrute/listing.html",
+        "tests/fixtures/profiles/alice/cv.md",
+        "tests/fixtures/CV.md",
+        "docs/profile_notes.md",
         ".env.example",
     ],
 )
@@ -53,6 +56,15 @@ def test_allowed_paths_pass(path: str) -> None:
         "stray.db",
         "./profiles/alice/cv.md",
         "profiles\\alice\\cv.md",
+        "backup/profiles/alice/cv.md",
+        "docs/profiles/notes.md",
+        "backup/profiles/alice/profile.yaml",
+        "backup/profiles/_example/.env",
+        "backup/profiles/_example/data/jobs.db",
+        "cv.md",
+        "CV.md",
+        "docs/My/Cv.MD",
+        "profiles/alice/CV.md",
     ],
 )
 def test_blocked_paths_fail(path: str, capsys: pytest.CaptureFixture[str]) -> None:

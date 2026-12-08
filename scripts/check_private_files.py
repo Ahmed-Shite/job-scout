@@ -2,11 +2,14 @@
 
 Blocked paths:
 
-* anything under ``profiles/`` except ``profiles/_example/``;
+* anything under a ``profiles/`` directory (at any depth) except ``profiles/_example/``;
+* a file named ``cv.md`` (any case) outside ``profiles/_example/``;
 * ``profiles/_example/.env`` and anything under ``profiles/_example/data/`` or
   ``profiles/_example/reports/``;
 * any file named ``.env`` or ``.env.<suffix>`` (``.env.example`` is allowed);
 * SQLite databases (``*.db``, ``*.db-wal``, ``*.db-shm``, ``*.db-journal``).
+
+``tests/fixtures/**`` is exempt from the profile and ``cv.md`` rules.
 
 Usage: ``python scripts/check_private_files.py FILE...``. With no arguments it
 checks the staged files (``git diff --cached --name-only``), so it also works as
@@ -35,13 +38,28 @@ def blocked_reason(path: str) -> str | None:
     if not parts:
         return None
     name = parts[-1]
-    # Only a leading "profiles" component counts, matching the .gitignore rules.
-    if parts[0] == "profiles" and len(parts) > 1:
-        if parts[1] != "_example":
+    # tests/fixtures/** holds fictional recorded data and is never treated as a profile.
+    if parts[:2] == ("tests", "fixtures"):
+        return _generic_reason(name)
+    # A "profiles" directory anywhere in the path counts, not only at the top level
+    # (for example backup/profiles/alice/cv.md).
+    in_example = False
+    for i, part in enumerate(parts[:-1]):
+        if part != "profiles":
+            continue
+        if parts[i + 1] != "_example":
             return "private profile data (only profiles/_example/ may be committed)"
-        rest = parts[2:]
+        in_example = True
+        rest = parts[i + 2 :]
         if rest and rest[0] in ("data", "reports"):
             return f"generated data under profiles/_example/{rest[0]}/"
+    if name.lower() == "cv.md" and not in_example:
+        return "a CV file (only profiles/_example/cv.md may be committed)"
+    return _generic_reason(name)
+
+
+def _generic_reason(name: str) -> str | None:
+    """Reasons that depend only on the file name."""
     if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
         return "environment file that may contain secrets"
     if name.endswith(_DB_SUFFIXES):

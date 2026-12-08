@@ -23,6 +23,7 @@ coverage.xml
 
 # Secrets and local databases, anywhere in the tree
 .env
+.env.*
 !.env.example
 *.db
 *.db-wal

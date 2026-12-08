@@ -62,9 +62,8 @@ def _parse_card(card: Tag, now: datetime) -> Job | None:
     url = urljoin(BASE_URL, str(link["href"]))
     company_node = card.select_one(".card-job-company, .company-name")
     company = company_node.get_text(" ", strip=True) if company_node else ""
-    description_node = card.select_one(".card-job-description")
-    description = html_to_text(str(description_node)) if description_node else ""
-    contract = _label_value(card, "contrat")
+    desc_node = card.select_one(".card-job-description")
+    description = html_to_text(str(desc_node)) if desc_node else ""
     id_match = _ID_RE.search(url)
     return Job(
         title=title,
@@ -77,7 +76,7 @@ def _parse_card(card: Tag, now: datetime) -> Job | None:
         source_job_id=id_match.group(1) if id_match else None,
         posted_at=_posted_at(card),
         fetched_at=now,
-        contract_type=infer_contract_type(contract),
+        contract_type=infer_contract_type(_label_value(card, "contrat")),
         language=detect_language(f"{title}. {description}"),
     )
 
@@ -91,9 +90,8 @@ def parse(html: str) -> list[Job]:
             job = _parse_card(card, now)
         except (KeyError, TypeError, ValueError) as exc:  # pydantic errors are ValueErrors
             logger.debug("skipping malformed card error=%s", exc)
-            continue
-        if job is not None:
-            jobs.append(job)
+        else:
+            jobs.extend([job] if job is not None else [])
     return jobs
 
 

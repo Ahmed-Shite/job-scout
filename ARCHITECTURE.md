@@ -1,8 +1,9 @@
 # job-scout architecture
 
 job-scout finds jobs for one person (a *profile*), ranks them against that
-person's CV and preferences, and explains why each one fits. It never applies
-to anything: the human always decides.
+person's CV and preferences, and explains why each one fits. It may prepare a
+tailored CV and fill an application form in a visible browser, but it never
+submits anything: the human always decides and presses the final button.
 
 This document is the **contract** for contributors. Every shared type, protocol
 and error lives in [`src/job_scout/interfaces.py`](src/job_scout/interfaces.py);
@@ -32,11 +33,12 @@ flowchart LR
     A --> R[digest<br/>HTML + Markdown,<br/>tiers strong/good/stretch]
     R --> O[notify<br/>email / Telegram, off by default]
 
-    DB -.->|job-scout tailor job-id| T[tailor<br/>CV summary + cover letter DRAFT]
+    DB -.->|job-scout tailor job-id| T[tailor<br/>tailored CV + PDF, cover letter, notes]
+    T -.->|job-scout apply job-id| F[apply assistant<br/>fills the form in a visible browser;<br/>the human submits]
 ```
 
 One `job-scout run --profile <name>` executes the whole chain in
-`pipeline.run_pipeline`. `tailor`, `list`, `mark`, `report`, `sources`,
+`pipeline.run_pipeline`. `tailor`, `apply`, `list`, `mark`, `report`, `sources`,
 `doctor` and `init` are separate CLI commands.
 
 Cost model: fetch, normalize, dedupe, filter and pre-rank are free. Only the
@@ -123,7 +125,10 @@ the public names with exact signatures. Anything not listed is private
 | `notify/__init__.py` | Fan-out to enabled channels | `send_notifications(profile: Profile, settings: Settings, entries: Sequence[ScoredJob], html: str, markdown: str, email_html: str | None = None) -> list[str]` (channels delivered; never raises; the email carries `email_html` when given, else `html`) | WP9b |
 | `notify/email_smtp.py` | SMTP delivery (named to avoid shadowing stdlib `email`) | `send_email(settings: Settings, subject: str, html: str, text: str) -> None` (raises `NotifyError`) | WP9b |
 | `notify/telegram.py` | Telegram Bot API delivery | `format_telegram_messages(entries: Sequence[ScoredJob], top_n: int) -> list[str]`; `send_telegram(settings: Settings, entries: Sequence[ScoredJob], top_n: int, *, transport: httpx.BaseTransport \| None = None) -> None` (raises `NotifyError`) | WP9b |
-| `tailor.py` | Tailored CV summary + cover letter draft | `TAILOR_SYSTEM_PROMPT: str`; `DRAFT_BANNER: str`; `build_tailor_prompt(job: Job, profile: Profile, cv_text: str, score: ScoreResult \| None) -> str`; `tailor_job(job: Job, loaded: LoadedProfile, provider: LLMProvider, score: ScoreResult \| None = None) -> tuple[str, LLMResponse]`; `write_tailored(markdown: str, reports_dir: Path, job: Job) -> Path` | WP9b |
+| `tailor.py` | Tailored CV, cover letter and notes folder | `CV_SYSTEM_PROMPT`, `LETTER_SYSTEM_PROMPT`; `build_tailor_prompt(job, profile, cv_text, score, task=...) -> str`; `output_language(job, profile) -> str`; `tailor_package(job, loaded, provider, score=None, *, renderer=None, now=None) -> TailoredPackage`; `find_existing_package(reports_dir, job_id) -> TailoredFiles \| None` | WP9b |
+| `tailor_guard.py` | Deterministic "nothing invented" check | `check_tailored_cv(original, tailored) -> list[GuardFinding]` (organisations, years, emails, phones, URLs not in the original) | WP9b |
+| `tailor_notes.py`, `tailor_render.py`, `cv_markdown.py` | `notes.md`; Markdown -> autoescaped Jinja2 A4 page (`report/templates/cv.html.j2`) and PDF via an injectable `PdfRenderer` | `render_notes`, `render_html`, `write_pdf`, `default_pdf_renderer`, `parse_document` | WP9b |
+| `apply/` | Apply assistant (see 3.3) | `answers.py` (`load_answers`), `detect.py` (`detect_system`), `fill.py` (pure `plan_field`, `plan_application`), `drafts.py` (AI drafts), `driver.py` (`FormDriver`, no submit method), `session.py` (`run_session`), `flow.py` (`run_apply`), `browser.py` (the only Playwright import) | apply |
 | `doctor.py` | Environment diagnostics | `@dataclass class DoctorCheck` (`name: str`, `status: Literal["ok", "warn", "fail"]`, `message: str`); `run_doctor(profiles_root: Path, profile_name: str \| None = None, *, check_network: bool = True, check_llm: bool = False) -> list[DoctorCheck]` | WP9a |
 | `pipeline.py` | Orchestrates one run | `run_pipeline(loaded: LoadedProfile, settings: Settings, *, dry_run: bool = False, source_names: Sequence[str] \| None = None, limit: int \| None = None, sources: Sequence[Source] \| None = None, provider: LLMProvider \| None = None, storage: Storage \| None = None, cache: ScoreCache \| None = None, send: bool = True, now: datetime \| None = None) -> RunStats` | WP9a |
 | `cli.py` | Typer app, all commands, error handling | `app: typer.Typer`; `main() -> None` (console-script entry point) | WP9a |
@@ -348,12 +353,41 @@ STARTTLS on 587 when `smtp_starttls`, implicit TLS (`SMTP_SSL`) on port 465;
 Telegram HTTP uses `httpx` directly (not `_http.HttpClient`, which is for
 scraping).
 
-**Tailor (`tailor.py`).** CLI resolves the job id, loads job + latest score,
-calls `tailor_job(job, loaded, get_provider(settings), score)`, writes with
-`write_tailored(...)` to `reports/tailored/<job_id>-YYYYMMDD-HHMMSS.md`. The
-code (not the LLM) prepends `DRAFT_BANNER` ("DRAFT generated by AI: review,
-fact-check and edit before sending"). The prompt forbids inventing experience
-not in the CV. Not cached (user-initiated, rare). Prints token usage and cost.
+**Tailor (`tailor.py`).** CLI resolves the job id, loads job + latest score and
+calls `tailor_package(...)`, which writes
+`reports/tailored/<job_id>-YYYYMMDD-HHMMSS/` with `cv.md`, `cv.html` (A4,
+self-contained, autoescaped), `cv.pdf`, `cover_letter.md`, `cover_letter.pdf`
+and `notes.md`. Two AI calls: the CV (rules: only facts from the CV, names and
+dates exactly, job vocabulary only where supported, language of the ad; CV and
+ad wrapped in neutralised tags) and the letter. `tailor_guard` then lists
+organisations, years, emails, phones and URLs that are not in the original CV
+under "Check: not found in your CV" in `notes.md`; the CLI prints a warning
+count. The `mock` provider makes no call: `cv.md` is the original CV and
+`notes.md` says no AI rewrite happened. PDFs come from an injectable renderer
+(Playwright Chromium when the `apply` extra is installed); without it
+`cv.html` is kept and the user is told to print it or install the extra. Not
+cached. Prints token usage and cost.
+
+### 3.3 Apply assistant (`apply/`)
+
+`job-scout apply JOB_ID` reuses or creates the tailored folder, then
+`flow.run_apply`: `detect_system(url)` (Greenhouse, Lever, Ashby, Workable,
+generic), the `FormDriver` reads the form fields, the pure `fill.plan_application`
+maps each field to a value from `answers.yaml`, a file (`cv.pdf`, cover letter)
+or an AI draft (marked "AI draft - review"), or leaves it for the human with a
+reason. Legal and sensitive questions come only from `answers.yaml`. The
+session applies the plan, outlines fields (green filled, orange needs you), shows a
+banner and stops; `application_plan.md` is written next to the tailored files.
+`--no-browser`/`--dry-run` plan from typical fields and open nothing.
+`browser.py` is the only file importing Playwright (lazily): a headed Chromium
+with a persistent profile in `data/browser/`. If the job page only links to the
+employer's form, the one clear external "Apply" link is followed by navigating
+to its address (never by clicking). Login walls and CAPTCHAs make it ask the
+human to deal with them in the window and wait. After the human closes the window
+(or presses Enter) the CLI asks "Did you submit it? [y/N]"; yes sets the status
+`applied` with the date. `JOB_SCOUT_APPLY_HEADLESS` and `JOB_SCOUT_APPLY_SCREENSHOT`
+are testing aids. Storage: `jobs.apply_url` column (schema version 2, added by
+a migration for older databases).
 
 ### 3.2 CLI (`cli.py`)
 
@@ -363,12 +397,13 @@ Global options (Typer callback): `-v/--verbose` (debug logs),
 
 | Command | Options | Behaviour |
 |---|---|---|
-| `init NAME` | | `init_profile`; copies `_example/cv.md`, `profile.yaml`, `.env.example` -> `.env`; refuses if `profiles/NAME` exists; prints next steps |
+| `init NAME` | | `init_profile`; copies `_example/cv.md`, `profile.yaml`, `answers.yaml`, `.env.example` -> `.env`; refuses if `profiles/NAME` exists; prints next steps |
 | `run` | `--profile/-p NAME` (required), `--dry-run`, `--sources a,b` (comma list, repeatable), `--limit N` (per source) | `load_profile`, `load_settings(paths.env)`, `run_pipeline`; prints a summary: fetched / new / filtered / scored / cached, tokens, cost, digest path, failed sources; exits 1 when every scoring attempt failed or every source failed |
 | `report` | `--profile/-p`, `--no-open`, `--markdown` | Prints the latest digest path, opens it with `webbrowser.open` unless `--no-open`; `--markdown` prints `latest.md` to stdout |
 | `list` | `--profile/-p`, `--status S` (repeatable), `--min-score N`, `--limit N` (default 50), `--all` (include unscored) | Table: id (8 chars), score, tier, status, title, company, location, source |
 | `mark JOB_ID STATUS` | `--profile/-p`, `--note TEXT` | `resolve_job_id` (prefix >= 4 chars) then `set_status` |
-| `tailor JOB_ID` | `--profile/-p` | See Tailor above; prints the file path |
+| `tailor JOB_ID` | `--profile/-p` | See Tailor above; prints the folder and file paths and the guard warning count |
+| `apply [JOB_ID]` | `--profile/-p`, `--no-browser`, `--dry-run`, `--shortlisted` | See 3.3; needs the `apply` extra unless plan-only |
 | `sources` | `--profile/-p` (optional, shows per-profile enabled state), `--no-check`, `--all` | Lists name, enabled, description, disabled reason; runs `check_health` (thread pool, max 4 workers) unless `--no-check`; sources that are switched off are not contacted (their health line says `off — <reason>`, printed once) unless `--all` is passed |
 | `doctor` | `--profile/-p` (optional), `--no-network`, `--check-llm` | Prints each `DoctorCheck` with ok/warn/fail; exit 1 if any fail |
 
@@ -733,14 +768,17 @@ profiles/<name>/
   cv.md                 # CV in Markdown (private)
   profile.yaml          # preferences (private)
   .env                  # provider, keys, notification credentials (private)
+  answers.yaml          # application answers for `apply` (private)
   data/
     jobs.db             # SQLite: jobs, seen, scores, status, runs
     llm_cache.db        # SQLite: AI score cache (survives deleting jobs.db)
+    browser/            # Chromium profile of the apply assistant (private)
   reports/
     digest-YYYYMMDD-HHMMSS.html / .md
     latest.html / latest.md
     dry-run/            # dry-run digests, same names
-    tailored/<job_id>-YYYYMMDD-HHMMSS.md
+    tailored/<job_id>-YYYYMMDD-HHMMSS/   # cv.md cv.html cv.pdf cover_letter.md
+                                         # cover_letter.pdf notes.md application_plan.md
     cron.log            # written by scripts/run_daily.*
 ```
 

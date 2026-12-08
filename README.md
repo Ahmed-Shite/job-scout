@@ -3,7 +3,7 @@
 job-scout finds jobs for one person, ranks them against that person's CV and
 preferences, and explains in plain words why each one fits.
 
-**It never applies for you. You decide.**
+**It fills application forms for you. You check and press send.**
 
 ## Why it works this way
 
@@ -11,7 +11,9 @@ preferences, and explains in plain words why each one fits.
   country, too old, excluded company). Only the most promising jobs reach the
   AI, and the AI's scores are cached so you never pay twice for the same job.
 - **You decide.** job-scout gives you a score, a short summary and the red
-  flags. It does not apply, message recruiters or click anything on job sites.
+  flags. It can prepare a tailored CV and fill an application form in a window
+  you can see, but you review it and press the final button yourself. It never
+  submits, never logs in for you and never messages recruiters.
 - **Your data stays with you.** Your CV, preferences, API keys and results
   live in `profiles/<name>/` on your computer. That folder is never committed.
 - **Bring your own AI.** Use a cloud provider with your own key, or a free
@@ -184,9 +186,10 @@ profile. Global options go before the command, for example
 | `job-scout report --profile NAME` | Opens the latest digest. | `--markdown` prints it, `--no-open` skips opening |
 | `job-scout list --profile NAME` | Table of jobs with score, tier and status. | `--status S` (repeatable), `--min-score N`, `--limit N` (default 50), `--all` |
 | `job-scout mark JOB_ID STATUS --profile NAME` | Sets your own status for a job: `new`, `shortlisted`, `applied`, `interviewing`, `rejected`, `ignored`. | `--note TEXT` |
-| `job-scout tailor JOB_ID --profile NAME` | Writes a draft CV summary and cover letter for one job. Always review and edit it. | |
+| `job-scout tailor JOB_ID --profile NAME` | Writes a tailored CV (Markdown, HTML, PDF), a cover letter and `notes.md` for one job, in `reports/tailored/<id>-<time>/`. Always review it. | |
+| `job-scout apply JOB_ID --profile NAME` | Tailors the CV (if not done yet), opens the application form in a visible browser, fills it and stops. You review and submit. Then asks "Did you submit it?" and marks the job `applied` on yes. Needs the `apply` extra. | `--no-browser` / `--dry-run` (only write `application_plan.md`), `--shortlisted` (walk through all shortlisted jobs, with a confirmation before each) |
 | `job-scout sources` | Lists the job sources, which are on or off, and why. Live health checks are skipped for sources that are switched off, unless you pass `--all`. | `--profile NAME`, `--no-check` (skips the live check), `--all` (also check switched-off sources) |
-| `job-scout doctor` | Checks Python, packages, your profile, `.env` and the network. | `--profile NAME`, `--no-network`, `--check-llm` |
+| `job-scout doctor` | Checks Python, packages, your profile, `.env`, `answers.yaml`, the `apply` extra and the network. | `--profile NAME`, `--no-network`, `--check-llm` |
 
 Job IDs show as 8 characters. You can type any unique start of at least 4 characters.
 
@@ -195,6 +198,77 @@ source failed, so a cron job or script can tell that nothing useful happened.
 If the AI provider rejects your key or the model does not exist, scoring stops
 at once (it also stops after 3 AI errors in a row). The jobs not scored stay
 unseen and are tried again on the next run.
+
+## Tailored CV
+
+`job-scout tailor JOB_ID --profile NAME` writes a folder
+`profiles/NAME/reports/tailored/<jobid>-<timestamp>/` with:
+
+- `cv.md`: your full CV, re-ordered and re-worded for the job. The AI may only
+  use facts that are in your CV: no new employers, titles, dates, degrees,
+  skills, numbers or languages. It writes in the language of the job ad
+  (English or French).
+- `cv.html` and `cv.pdf`: a clean A4 layout, one or two pages.
+- `cover_letter.md` and `cover_letter.pdf`.
+- `notes.md`: what was emphasised, which job requirements your CV does not
+  cover, a list "Check: not found in your CV" and a "verify before sending"
+  checklist.
+
+A simple automatic check compares organisation names, years, emails, phone
+numbers and links in the tailored CV with your original and lists anything new
+in `notes.md`; the command prints a warning count. It is a safety net, not a
+proof: read the CV before you send it. With the `mock` provider no AI rewrite
+happens: `cv.md` is a copy of your CV and `notes.md` says so.
+
+The PDF uses Playwright's Chromium. Without the optional extra you still get
+`cv.html`: open it and print to PDF, or run
+`uv sync --extra apply && uv run playwright install chromium`.
+
+## Apply assistant: it fills, you send
+
+```bash
+uv sync --extra apply && uv run playwright install chromium   # once
+cp profiles/_example/answers.yaml profiles/yourname/answers.yaml   # `init` does this; edit it
+uv run job-scout apply JOB_ID --profile yourname
+```
+
+What happens:
+
+1. The tailored folder is reused, or created first.
+2. A Chromium window opens on the application page (if the job page only
+   links to the employer's form, it follows that one external "Apply" link).
+3. The assistant reads the form, prints its plan (field, value, what it leaves
+   to you), types the answers, selects options, ticks nothing legal and
+   uploads `cv.pdf` and the cover letter. Filled fields get a green outline,
+   fields that need you get an orange one.
+4. It stops. You review everything, solve any CAPTCHA, press the form's final
+   button yourself, then close the window or press Enter in the terminal.
+5. It asks "Did you submit it? [y/N]". Yes marks the job `applied` with the date.
+
+Rules it keeps:
+
+- Legal and sensitive questions (work authorisation, visa sponsorship, salary,
+  gender, ethnicity, disability, veteran status, criminal record, date of
+  birth) are filled only from `answers.yaml`; with no answer they are left for
+  you. Consent and privacy checkboxes are always yours.
+- Free-text questions ("Why do you want to work here?") get an AI draft based
+  on your CV and the job, shown as "AI draft - review". The mock provider writes none.
+- It never clicks submit or send, never logs in, never solves or bypasses a
+  CAPTCHA (it tells you to do it in the window and waits), and uses no proxy or
+  stealth tricks. The window stays open until you close it.
+- `--no-browser` / `--dry-run` only write `application_plan.md` (a preview from
+  the typical fields of the detected system) and open nothing.
+
+Supported hiring systems (detected by URL): Greenhouse, Lever, Ashby, Workable,
+and any other form (generic). Labels are matched in English and French. Custom
+dropdowns (for example Greenhouse's country list) and unlabelled "Attach"
+buttons are left to you. See KNOWN_LIMITATIONS.md.
+
+`answers.yaml` (your name, contact details, work-authorisation statements,
+notice period, optional salary, extra question/answer pairs) and the browser
+profile in `profiles/NAME/data/browser/` (so your own manual logins persist)
+stay on your computer. Neither is committed (the pre-commit guard blocks them)
+or put in the Docker image, and `answers.yaml` is never sent to the AI as a whole.
 
 ## Supported job sources
 
@@ -285,6 +359,7 @@ Good to know:
   folders, `.env` files and databases. Install it once with
   `uv run pre-commit install`.
 - Only `profiles/_example/` is in the repository, and it contains only fictional data.
+- `answers.yaml` and the browser profile (`data/browser/`) stay local, like the CV.
 - Your CV and the job text are sent only to the AI provider you chose (with
   `ollama`: nowhere, it runs on your computer). Job sites only see ordinary
   search requests. Logs never contain your CV, prompts or keys.

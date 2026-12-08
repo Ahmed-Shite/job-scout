@@ -23,7 +23,8 @@ Run job-scout for the profile named "$ARGUMENTS" and summarise the top results.
    - the 8-character ID
 5. Close with two lines:
    - AI scores are estimates. Check each job before you apply.
-   - job-scout never applies for you. To track a job, use
-     `uv run job-scout mark <ID> shortlisted --profile $ARGUMENTS`.
+   - job-scout never submits an application for you. To track a job, use
+     `uv run job-scout mark <ID> shortlisted --profile $ARGUMENTS`; the user can later
+     run `job-scout apply <ID>` themselves (it fills the form, they press send).
 
 Do not commit anything under `profiles/`.

@@ -172,10 +172,14 @@ The pull request template has this list. Tick it before you ask for review.
 These are design rules, not style choices. A pull request that breaks one will
 not be merged.
 
-- **No auto-apply.** job-scout never applies, submits forms, sends messages to
-  employers or clicks buttons on job sites.
-- **No login scraping.** No cookies from a browser, no stored passwords, no
-  accounts on job sites.
+- **Fill, never submit.** The apply assistant may fill application forms in a
+  visible browser. It never submits or sends, never sends messages to employers
+  and never clicks buttons on job sites; the human presses the final button.
+  Keep `FormDriver` free of any submit-like method (a test scans for it).
+- **No login automation.** No cookies taken from a browser, no stored passwords,
+  no automated logins. If a login wall or CAPTCHA appears, the human handles it.
+- **Never guess legal answers.** Work authorisation, visa, salary and sensitive
+  questions are filled only from `answers.yaml`, else left to the human.
 - **No evasion.** No proxies, rotating user agents, CAPTCHA solving or
   anti-bot tricks. If a site says no, the source fails and can be flagged off.
 - **Polite access.** Go through `HttpClient`: rate limit, `robots.txt`,

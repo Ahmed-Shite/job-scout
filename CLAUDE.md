@@ -7,7 +7,8 @@ start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 job-scout finds jobs for one person (a *profile*), filters them with free
 rules, ranks the best matches with an AI, and writes a digest that explains
-each match. It never applies to jobs. A human always decides.
+each match. It can prepare a tailored CV and fill an application form in a
+visible browser, but it never submits one. A human always decides.
 
 ## Source of truth
 
@@ -64,6 +65,8 @@ Stages never call each other.
 | `src/job_scout/scoring/` | Prompts, JSON parsing, scoring loop |
 | `src/job_scout/llm/` | Provider factory, LiteLLM, Claude CLI (`claude-cli`, no API key), mock, cache, cost |
 | `src/job_scout/storage.py` | SQLite storage for jobs, scores and status |
+| `src/job_scout/tailor*.py`, `cv_markdown.py` | Tailored CV folder (md, html, pdf), cover letter, notes, "nothing invented" guard |
+| `src/job_scout/apply/` | Apply assistant: `answers.yaml`, form planning (pure), `FormDriver` (no submit method), `browser.py` (the only Playwright import) |
 | `src/job_scout/report/` | Digest rendering (Jinja2 templates) |
 
 ## Commands
@@ -73,7 +76,8 @@ uv sync                                  # install
 uv run ruff check .                      # lint
 uv run ruff format .                     # format (CI: uv run ruff format --check .)
 uv run mypy src/                         # strict types on src/
-uv run pytest                            # tests, offline
+uv run pytest                            # tests, offline (no browser)
+uv sync --extra apply && uv run playwright install chromium   # optional: PDFs and the apply assistant
 uv run pytest tests/sources/test_<name>.py   # one source's tests
 uv run job-scout run --profile _example --dry-run   # full pipeline, no key, no writes
 ```
@@ -112,7 +116,7 @@ CONTRIBUTING.md. Short version:
 ## Privacy rules (hard)
 
 - Never read, print, copy or commit anything under `profiles/` except
-  `profiles/_example/`. That includes `cv.md`, `profile.yaml`, `.env`,
+  `profiles/_example/`. That includes `cv.md`, `profile.yaml`, `answers.yaml`, `.env`,
   `data/` and `reports/`.
 - Exception: the `/scout <name>` command runs the user's own profile on their
   request. It reads only the digest that the run has just written.
@@ -123,7 +127,12 @@ CONTRIBUTING.md. Short version:
 
 ## Product guardrails
 
-- Never auto-apply, submit forms, message employers or click job-site buttons.
+- May fill application forms in a visible browser; never submits, never logs in,
+  never bypasses CAPTCHAs, never messages employers. The human presses the final button.
+  `FormDriver` has no submit method and a test scans `src/job_scout/apply/` for clicks.
+- Legal and sensitive form answers (work authorisation, visa, salary, gender, disability,
+  ...) come only from `answers.yaml`; otherwise the field is left for the human.
+- `profiles/<name>/answers.yaml` and `data/browser/` are private, like the CV.
 - No login scraping, cookies from a browser, CAPTCHA solving, proxies or
   anti-bot evasion. New first-party sources must use `HttpClient`; the optional
   `jobspy` extra is the one documented exception.

@@ -82,7 +82,8 @@ def profile_with(**cfg: Any) -> Profile:
 def test_source_contract() -> None:
     assert isinstance(SOURCE, Source)
     assert SOURCE.name == "jobspy"
-    assert SOURCE.enabled_by_default is True
+    assert SOURCE.enabled_by_default is False
+    assert SOURCE.disabled_reason and "--extra jobspy" in SOURCE.disabled_reason
 
 
 def test_fixture_rows_map_to_jobs(rows: list[dict[str, Any]]) -> None:

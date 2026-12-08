@@ -95,8 +95,10 @@ def test_fetch_keeps_only_matching_jobs(payload: list[dict[str, Any]]) -> None:
     source = RemoteOKSource(http=_client(lambda _: httpx.Response(200, json=payload)))
     jobs = source.fetch(_profile(["customer success"]), 50)
     assert jobs
-    assert all("customer success" in j.title.casefold() for j in jobs)
-    assert [j.company for j in jobs] == ["ECP"]
+    assert "ECP" in [j.company for j in jobs]
+    for job in jobs:  # any significant word of the term, in the title or the tags
+        text = f"{job.title} {' '.join(job.tags)}".casefold()
+        assert "customer" in text or "success" in text
 
 
 def test_fetch_whole_word_match_only(payload: list[dict[str, Any]]) -> None:

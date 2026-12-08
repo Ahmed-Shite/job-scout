@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
 from job_scout.interfaces import ProfileError
 from job_scout.profile_loader import (
-    LIVE_SOURCES,
     PROFILE_NAME_RE,
     enable_live_sources,
     init_profile,
@@ -19,6 +19,7 @@ from job_scout.profile_loader import (
     resolve_profiles_root,
     validate_profile_name,
 )
+from job_scout.sources.registry import discover_sources
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -171,6 +172,10 @@ def test_yaml_name_key_cannot_override_directory_name(root: Path) -> None:
 # --------------------------------------------------------------------------- init
 
 
+def on_by_default() -> list[str]:
+    return [name for name, source in discover_sources().items() if source.enabled_by_default]
+
+
 def test_init_copies_files_and_flips_sources(root: Path) -> None:
     path = init_profile("friend", root)
     assert path == root / "friend"
@@ -179,9 +184,14 @@ def test_init_copies_files_and_flips_sources(root: Path) -> None:
     assert not (path / "data").exists()
     sources = load_profile("friend", root).profile.sources
     assert sources["demo"].enabled is False
-    for name in LIVE_SOURCES:
-        assert sources[name].enabled is True, name
-    assert sources["jobspy"].enabled is False
+    for name, source in discover_sources().items():
+        assert sources[name].enabled is source.enabled_by_default, name
+    on = {name for name, cfg in sources.items() if cfg.enabled}
+    assert on == {
+        "remotive", "remoteok", "weworkremotely", "arbeitnow", "jobicy", "himalayas"
+    }  # fmt: skip
+    off = {name for name, cfg in sources.items() if not cfg.enabled}
+    assert {"demo", "jobspy", "wttj", "rekrute", "emploi_ma", "themuse"} <= off
 
 
 def test_init_preserves_comments_and_other_lines(root: Path) -> None:
@@ -191,7 +201,7 @@ def test_init_preserves_comments_and_other_lines(root: Path) -> None:
     changed = [
         (a, b) for a, b in zip(original.splitlines(), new.splitlines(), strict=True) if a != b
     ]
-    assert len(changed) == 1 + len(LIVE_SOURCES)
+    assert len(changed) == 1 + len(on_by_default())
     assert all("enabled:" in a and "enabled:" in b for a, b in changed)
     assert "# Per-source settings." in new
     assert yaml.safe_load(new)["max_job_age_days"] == 14
@@ -243,8 +253,29 @@ def test_enable_live_sources_handles_odd_layouts() -> None:
         "  remoteok:\n"
         "    enabled: false\n"
     )
-    out = enable_live_sources(text)
+
+    class _Stub:
+        def __init__(self, default: bool) -> None:
+            self.enabled_by_default = default
+
+    stubs: dict[str, Any] = {"demo": _Stub(False), "remotive": _Stub(True), "jobspy": _Stub(False)}
+    out = enable_live_sources(text, stubs)
     assert "    enabled: false   # keep me\n" in out
     assert "    enabled: true\r\n" in out
     assert "  jobspy:\n    enabled: false\n" in out
     assert out.endswith("  remoteok:\n    enabled: false\n")  # outside sources: untouched
+
+
+def test_every_discovered_source_is_in_the_example_profile() -> None:
+    """A contributor who adds a source must also list it (disabled) in the example."""
+    data = yaml.safe_load((REPO_ROOT / "profiles" / "_example" / "profile.yaml").read_text())
+    listed = data["sources"]
+    missing = sorted(set(discover_sources()) - set(listed))
+    assert not missing, f"add {missing} to profiles/_example/profile.yaml (enabled: false)"
+
+
+def test_example_profile_is_fully_offline() -> None:
+    """Only the bundled demo source may be on in the example profile."""
+    data = yaml.safe_load((REPO_ROOT / "profiles" / "_example" / "profile.yaml").read_text())
+    on = sorted(name for name, cfg in data["sources"].items() if cfg.get("enabled"))
+    assert on == ["demo"]

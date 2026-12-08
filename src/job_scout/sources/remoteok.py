@@ -9,7 +9,6 @@ term (whole word, case-insensitive).
 from __future__ import annotations
 
 import logging
-import re
 import time
 from typing import Any
 
@@ -21,19 +20,13 @@ from job_scout.interfaces import (
     SalaryPeriod,
     SourceHealth,
 )
-from job_scout.normalize import html_to_text, infer_country, parse_datetime
+from job_scout.normalize import html_to_text, infer_country, matches_search_terms, parse_datetime
 from job_scout.sources._http import HttpClient
 
 logger = logging.getLogger(__name__)
 
 API_URL = "https://remoteok.com/api"
 SOURCE_NAME = "remoteok"
-
-
-def _matches(text: str, terms: list[str]) -> bool:
-    """True if any term appears in ``text`` as whole words (case-insensitive)."""
-    folded = text.casefold()
-    return any(re.search(rf"(?<!\w){re.escape(t.casefold())}(?!\w)", folded) for t in terms)
 
 
 def _to_job(item: dict[str, Any]) -> Job:
@@ -122,7 +115,9 @@ class RemoteOKSource:
             terms = [*terms, *extra_tags]
         payload = self._client().get_json(API_URL)
         matched = [
-            job for job in parse(payload) if _matches(f"{job.title} {' '.join(job.tags)}", terms)
+            job
+            for job in parse(payload)
+            if matches_search_terms(f"{job.title} {' '.join(job.tags)}", terms)
         ]
         return matched[:limit]
 

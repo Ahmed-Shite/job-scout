@@ -6,13 +6,15 @@ import logging
 import os
 import re
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import yaml
 from pydantic import ValidationError
 
-from job_scout.interfaces import LoadedProfile, Profile, ProfileError, ProfilePaths
+from job_scout.interfaces import LoadedProfile, Profile, ProfileError, ProfilePaths, Source
+from job_scout.sources.registry import discover_sources
 
 logger = logging.getLogger(__name__)
 
@@ -20,18 +22,6 @@ PROFILE_NAME_RE: re.Pattern[str] = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 
 EXAMPLE_PROFILE = "_example"
 PROFILES_DIR_ENV = "JOB_SCOUT_PROFILES_DIR"
-
-#: Sources switched on in a freshly initialised profile (``jobspy`` stays off: optional extra).
-LIVE_SOURCES: tuple[str, ...] = (
-    "remotive",
-    "remoteok",
-    "weworkremotely",
-    "arbeitnow",
-    "wttj",
-    "rekrute",
-    "emploi_ma",
-)
-_OFFLINE_SOURCE = "demo"
 
 _SOURCES_HEADER = re.compile(r"^sources:\s*(?:#.*)?$")
 _SOURCE_NAME_LINE = re.compile(r"^  ([A-Za-z0-9_]+):\s*(?:#.*)?$")
@@ -176,13 +166,16 @@ def _set_enabled(lines: list[str], wanted: dict[str, bool]) -> list[str]:
     return out
 
 
-def enable_live_sources(yaml_text: str) -> str:
-    """Return ``yaml_text`` with ``demo`` off and the keyless live sources on.
+def enable_live_sources(yaml_text: str, sources: Mapping[str, Source] | None = None) -> str:
+    """Return ``yaml_text`` with every source that works out of the box switched on.
 
+    ON = each source with ``enabled_by_default`` (keyless and working). OFF = the
+    offline ``demo`` and every source that is off by default (optional extra such as
+    ``jobspy``, or a site that blocks automated clients; see ``disabled_reason``).
     A careful line-based edit (not a YAML re-dump) so comments survive.
     """
-    wanted = dict.fromkeys(LIVE_SOURCES, True)
-    wanted[_OFFLINE_SOURCE] = False
+    found = discover_sources() if sources is None else sources
+    wanted = {name: source.enabled_by_default for name, source in found.items()}
     return "".join(_set_enabled(yaml_text.splitlines(keepends=True), wanted))
 
 

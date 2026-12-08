@@ -575,6 +575,49 @@ def parse_salary(text: str) -> SalaryInfo:
 
 
 # --------------------------------------------------------------------------- #
+# Search-term matching for feed-style sources
+# --------------------------------------------------------------------------- #
+
+_TOKEN_RE: Final = re.compile(r"\w+")
+#: Words too generic to select a job alone ("Backend Engineer" must not match every engineer).
+_SEARCH_STOPWORDS: Final = frozenset(
+    {
+        "and", "the", "for", "with", "senior", "junior", "lead", "principal", "staff", "head",
+        "chief", "associate", "intern", "mid", "level", "engineer", "engineers", "engineering",
+        "developer", "developers", "development", "manager", "remote",
+    }
+)  # fmt: skip
+
+
+def _significant_words(term: str) -> set[str]:
+    """Lower-cased words of ``term`` (3+ letters) that are not generic job-title filler."""
+    words = _TOKEN_RE.findall(term.casefold())
+    return {w for w in words if len(w) >= 3 and w not in _SEARCH_STOPWORDS}
+
+
+def matches_search_terms(text: str, terms: Sequence[str]) -> bool:
+    """True if any significant word of any search term appears in ``text``.
+
+    Used by sources whose feed has no server-side search. Matching is by whole
+    word, case-insensitive. A term made only of filler words (for example
+    "Senior Engineer") falls back to matching the whole phrase. The pipeline's
+    hard filter and pre-rank do the fine selection afterwards.
+    """
+    folded = text.casefold()
+    words = set(_TOKEN_RE.findall(folded))
+    for term in terms:
+        significant = _significant_words(term)
+        if significant:
+            if significant & words:
+                return True
+        elif term.strip() and re.search(
+            rf"(?<!\w){re.escape(term.casefold().strip())}(?!\w)", folded
+        ):
+            return True
+    return False
+
+
+# --------------------------------------------------------------------------- #
 # Stage
 # --------------------------------------------------------------------------- #
 

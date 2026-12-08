@@ -116,9 +116,10 @@ sources:
     max_results: 50          # cap per run for this source (1-1000)
     options: {}              # source-specific knobs, see ARCHITECTURE.md section 4.5
 
-  # Live sources are off here so the example stays offline.
-  # In your own profile, set the ones you want to `enabled: true`.
-  jobspy:                    # LinkedIn, Indeed, Google Jobs. Needs: uv sync --extra jobspy
+  # Live sources are off here so the example stays offline. Every source job-scout
+  # knows is listed (a test checks this). In your own profile (`job-scout init`)
+  # the working ones are switched on for you.
+  jobspy:                    # LinkedIn, Indeed, Glassdoor, Google Jobs. Needs: uv sync --extra jobspy
     enabled: false
     search_terms:
       - Backend Engineer
@@ -130,19 +131,25 @@ sources:
         - indeed
         - linkedin
         - google
-  remotive:
+  remotive:                  # remote jobs; the site allows about 4 requests a day
     enabled: false
-  remoteok:
+  remoteok:                  # remote jobs
     enabled: false
-  weworkremotely:
+  weworkremotely:            # remote jobs (RSS feed)
     enabled: false
-  arbeitnow:
+  arbeitnow:                 # jobs in Germany and Europe, many in English
     enabled: false
-  wttj:
+  jobicy:                    # remote jobs worldwide
     enabled: false
-  rekrute:
+  himalayas:                 # remote jobs worldwide
     enabled: false
-  emploi_ma:
+  themuse:                   # blocks automated clients (Cloudflare), off by default
+    enabled: false
+  wttj:                      # Welcome to the Jungle: blocks automated clients, off by default
+    enabled: false
+  rekrute:                   # Morocco: blocks automated clients, off by default
+    enabled: false
+  emploi_ma:                 # Morocco: blocks automated clients, off by default
     enabled: false
 
 # Where the digest goes besides your reports folder.

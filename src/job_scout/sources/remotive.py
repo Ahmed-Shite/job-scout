@@ -3,6 +3,8 @@
 Terms (from the API's own notice): link back to the Remotive posting, mention
 Remotive as the source, and fetch no more than about four times a day. Jobs
 are published with a 24-hour delay.
+
+Because of the request limit, ``fetch`` makes ONE request per run.
 """
 
 from __future__ import annotations
@@ -19,7 +21,13 @@ from job_scout.interfaces import (
     RemoteType,
     SourceHealth,
 )
-from job_scout.normalize import html_to_text, infer_country, parse_datetime, parse_salary
+from job_scout.normalize import (
+    html_to_text,
+    infer_country,
+    matches_search_terms,
+    parse_datetime,
+    parse_salary,
+)
 from job_scout.sources._http import HttpClient
 
 logger = logging.getLogger(__name__)
@@ -62,6 +70,11 @@ def _to_job(item: dict[str, Any]) -> Job:
     )
 
 
+def _searchable(job: Job) -> str:
+    """Title and tags: the text search terms are matched against."""
+    return f"{job.title} {' '.join(job.tags)}"
+
+
 def parse(payload: dict[str, Any]) -> list[Job]:
     """Turn the raw payload into jobs (pure function, tested on fixtures)."""
     raw_jobs = payload.get("jobs") if isinstance(payload, dict) else None
@@ -97,19 +110,19 @@ class RemotiveSource:
         return self._http
 
     def fetch(self, profile: Profile, limit: int) -> list[Job]:
-        """Fetch at most ``limit`` jobs matching the profile (one request per search term)."""
+        """Fetch the list ONCE and keep jobs matching the profile's search terms.
+
+        Remotive asks for at most about four requests a day, so a run makes
+        exactly one request (never one per search term) and filters locally.
+        """
         category = profile.source_config(self.name).options.get("category")
-        jobs: dict[str, Job] = {}
-        for term in profile.search_terms_for(self.name):
-            params: dict[str, str | int] = {"search": term, "limit": limit}
-            if isinstance(category, str) and category:
-                params["category"] = category
-            payload = self._client().get_json(API_URL, params=params)
-            for job in parse(payload):
-                jobs.setdefault(job.job_id, job)
-            if len(jobs) >= limit:
-                break
-        return list(jobs.values())[:limit]
+        params: dict[str, str | int] = {}
+        if isinstance(category, str) and category:
+            params["category"] = category
+        payload = self._client().get_json(API_URL, params=params or None)
+        terms = profile.search_terms_for(self.name)
+        matched = [job for job in parse(payload) if matches_search_terms(_searchable(job), terms)]
+        return matched[:limit]
 
     def health_check(self) -> SourceHealth:
         """One small live request; never raises."""

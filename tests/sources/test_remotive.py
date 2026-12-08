@@ -92,19 +92,37 @@ def test_parse_empty_and_garbled_payloads() -> None:
     assert parse({"jobs": "not a list"}) == []
 
 
-def test_fetch_uses_search_term_and_limit(payload: dict[str, Any]) -> None:
+def test_fetch_makes_one_request_and_filters_locally(payload: dict[str, Any]) -> None:
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         return httpx.Response(200, json=payload)
 
-    jobs = RemotiveSource(http=_client(handler)).fetch(_profile(["python"]), 50)
-    assert len(jobs) == 8
+    terms = ["Backend Engineer", "Frontend Developer", "Copywriter"]
+    jobs = RemotiveSource(http=_client(handler)).fetch(_profile(terms), 50)
+    assert len(requests) == 1  # Remotive allows about four requests a day
     assert requests[0].url.path == "/api/remote-jobs"
-    assert requests[0].url.params["search"] == "python"
-    assert requests[0].url.params["limit"] == "50"
+    assert "search" not in requests[0].url.params
     assert "category" not in requests[0].url.params
+    titles = {j.title for j in jobs}
+    assert titles == {"Full-Stack Developer", "Freelance Copywriter"}
+
+
+def test_fetch_one_request_even_with_many_terms(payload: dict[str, Any]) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=payload)
+
+    RemotiveSource(http=_client(handler)).fetch(_profile(["python", "go", "rust", "java"]), 50)
+    assert len(requests) == 1
+
+
+def test_fetch_no_matching_term_returns_nothing(payload: dict[str, Any]) -> None:
+    source = RemotiveSource(http=_client(lambda _: httpx.Response(200, json=payload)))
+    assert source.fetch(_profile(["Quantum Physicist"]), 50) == []
 
 
 def test_fetch_passes_category_option(payload: dict[str, Any]) -> None:
@@ -114,13 +132,13 @@ def test_fetch_passes_category_option(payload: dict[str, Any]) -> None:
         requests.append(request)
         return httpx.Response(200, json=payload)
 
-    RemotiveSource(http=_client(handler)).fetch(_profile(["dev"], category="software-dev"), 5)
+    RemotiveSource(http=_client(handler)).fetch(_profile(["wordpress"], category="software-dev"), 5)
     assert requests[0].url.params["category"] == "software-dev"
 
 
 def test_fetch_honours_limit(payload: dict[str, Any]) -> None:
     source = RemotiveSource(http=_client(lambda _: httpx.Response(200, json=payload)))
-    assert len(source.fetch(_profile(["python"]), 3)) == 3
+    assert len(source.fetch(_profile(["developer", "copywriter", "writer"]), 2)) == 2
 
 
 def test_fetch_empty_payload_returns_nothing() -> None:

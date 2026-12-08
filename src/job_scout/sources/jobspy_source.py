@@ -132,8 +132,10 @@ class JobSpySource:
 
     name = "jobspy"
     description = "LinkedIn, Indeed, Glassdoor and Google Jobs via python-jobspy"
-    enabled_by_default = True
-    disabled_reason: str | None = None
+    enabled_by_default = False
+    disabled_reason: str | None = (
+        f"optional extra: run `{HINT}`, then set `enabled: true` in your profile"
+    )
 
     def __init__(self, http: HttpClient | None = None) -> None:
         """Remember an optional injected HTTP client; no network access."""

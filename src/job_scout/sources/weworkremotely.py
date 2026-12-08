@@ -7,7 +7,6 @@ so items are kept only when their title or category mentions a search term.
 from __future__ import annotations
 
 import logging
-import re
 import time
 import xml.etree.ElementTree as ET
 from typing import Final
@@ -20,7 +19,7 @@ from job_scout.interfaces import (
     RemoteType,
     SourceHealth,
 )
-from job_scout.normalize import html_to_text, infer_country, parse_datetime
+from job_scout.normalize import html_to_text, infer_country, matches_search_terms, parse_datetime
 from job_scout.sources._http import HttpClient
 
 logger = logging.getLogger(__name__)
@@ -29,12 +28,6 @@ FEED_URL = "https://weworkremotely.com/remote-jobs.rss"
 CATEGORY_URL: Final = "https://weworkremotely.com/categories/{slug}.rss"
 SOURCE_NAME = "weworkremotely"
 UNKNOWN_COMPANY = "Unknown company"
-
-
-def _matches(text: str, terms: list[str]) -> bool:
-    """True if any term appears in ``text`` as whole words (case-insensitive)."""
-    folded = text.casefold()
-    return any(re.search(rf"(?<!\w){re.escape(t.casefold())}(?!\w)", folded) for t in terms)
 
 
 def _split_title(raw: str) -> tuple[str, str]:
@@ -128,7 +121,7 @@ class WeWorkRemotelySource:
         jobs: dict[str, Job] = {}
         for url in urls:
             for job in parse(self._client().get_text(url)):
-                if _matches(f"{job.title} {' '.join(job.tags)}", terms):
+                if matches_search_terms(f"{job.title} {' '.join(job.tags)}", terms):
                     jobs.setdefault(job.job_id, job)
         return list(jobs.values())[:limit]
 

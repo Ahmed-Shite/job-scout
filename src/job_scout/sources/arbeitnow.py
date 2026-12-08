@@ -8,7 +8,6 @@ search term. Free public API: please keep requests modest (``max_pages``).
 from __future__ import annotations
 
 import logging
-import re
 import time
 from typing import Any
 
@@ -24,6 +23,7 @@ from job_scout.normalize import (
     infer_contract_type,
     infer_country,
     infer_remote_type,
+    matches_search_terms,
     parse_datetime,
 )
 from job_scout.sources._http import HttpClient
@@ -33,12 +33,6 @@ logger = logging.getLogger(__name__)
 API_URL = "https://www.arbeitnow.com/api/job-board-api"
 SOURCE_NAME = "arbeitnow"
 DEFAULT_MAX_PAGES = 3
-
-
-def _matches(text: str, terms: list[str]) -> bool:
-    """True if any term appears in ``text`` as whole words (case-insensitive)."""
-    folded = text.casefold()
-    return any(re.search(rf"(?<!\w){re.escape(t.casefold())}(?!\w)", folded) for t in terms)
 
 
 def _to_job(item: dict[str, Any]) -> Job:
@@ -115,7 +109,7 @@ class ArbeitnowSource:
             payload = self._client().get_json(API_URL, params={"page": page})
             batch = parse(payload)
             for job in batch:
-                if _matches(f"{job.title} {' '.join(job.tags)}", terms):
+                if matches_search_terms(f"{job.title} {' '.join(job.tags)}", terms):
                     jobs.setdefault(job.job_id, job)
             if not batch or len(jobs) >= limit:
                 break

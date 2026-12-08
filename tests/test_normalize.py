@@ -16,6 +16,7 @@ from job_scout.normalize import (
     infer_country,
     infer_remote_type,
     infer_seniority,
+    matches_search_terms,
     normalize_jobs,
     parse_datetime,
     parse_salary,
@@ -366,3 +367,25 @@ class TestNormalizeJobs:
 
     def test_empty_input(self) -> None:
         assert normalize_jobs([]) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "terms", "expected"),
+    [
+        ("Backend Developer (Python)", ["Backend Engineer"], True),
+        ("Senior Frontend Engineer", ["Backend Engineer"], False),  # "engineer" alone is filler
+        ("Data Scientist", ["Python Developer", "Data Engineer"], True),
+        ("Customer Success Lead", ["customer success"], True),
+        ("Custom Furniture Maker", ["custom success"], True),
+        ("Customer Support", ["custom"], False),  # whole words only
+        ("PYTHON jobs", ["python"], True),
+        ("Go Developer", ["Go"], True),  # short term: phrase fallback
+        ("Go Developer", ["Go Lead", "Ruby"], False),  # "go" is too short to count
+        ("Senior Engineer", ["Senior Engineer"], True),  # only filler: phrase fallback
+        ("Staff Accountant", ["Senior Engineer"], False),
+        ("anything", [], False),
+        ("anything", ["", "  "], False),
+    ],
+)
+def test_matches_search_terms(text: str, terms: list[str], expected: bool) -> None:
+    assert matches_search_terms(text, terms) is expected

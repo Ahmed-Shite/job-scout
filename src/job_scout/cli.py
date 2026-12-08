@@ -1,13 +1,88 @@
-"""Typer command line interface (WP9a). Commands are stubs until implemented."""
+"""Typer command line interface (WP9a).
+
+User errors (``JobScoutError``) print one clean line plus a hint and exit 1,
+with no traceback. Anything else prints a short message and suggests ``-v``.
+"""
 
 from __future__ import annotations
 
+import functools
+import logging
+import traceback
+import webbrowser
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, ParamSpec
 
 import typer
 
 from job_scout import __version__
+from job_scout.config import load_settings
+from job_scout.doctor import DoctorCheck, run_doctor
+from job_scout.interfaces import (
+    HealthStatus,
+    JobQuery,
+    JobRecord,
+    JobScoutError,
+    JobStatus,
+    ProfileError,
+    ProfilePaths,
+    ScoredJob,
+    Settings,
+    Source,
+    SourceHealth,
+    Storage,
+)
+from job_scout.llm import get_provider
+from job_scout.llm.cost import UsageTracker
+from job_scout.logging_setup import register_settings_secrets, setup_logging
+from job_scout.pipeline import PipelineResult, run_pipeline_detailed
+from job_scout.profile_loader import (
+    init_profile,
+    list_profiles,
+    load_profile,
+    load_profile_yaml,
+    resolve_profiles_root,
+    validate_profile_name,
+)
+from job_scout.report import latest_digest
+from job_scout.sources.registry import check_health, discover_sources, is_enabled
+from job_scout.storage import SQLiteStorage
+from job_scout.tailor import tailor_job, write_tailored
+
+logger = logging.getLogger(__name__)
+
+P = ParamSpec("P")
+
+_ROOT_KEY = "job_scout.profiles_root"
+_EXIT_INTERRUPTED = 130
+_TOP_RESULTS = 5
+
+
+_state = {"verbose": False}
+
+
+def _guarded(func: Callable[P, None]) -> Callable[P, None]:
+    """Turn exceptions from a command into clean one-line messages and exit codes."""
+
+    @functools.wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> None:
+        try:
+            func(*args, **kwargs)
+        except (typer.Exit, typer.Abort):
+            raise
+        except JobScoutError as exc:
+            _print_user_error(exc)
+            raise typer.Exit(1) from None
+        except KeyboardInterrupt:
+            typer.echo("Interrupted.", err=True)
+            raise typer.Exit(_EXIT_INTERRUPTED) from None
+        except Exception as exc:  # last-resort boundary: no raw traceback by default
+            _print_unexpected_error(exc, verbose=_state["verbose"])
+            raise typer.Exit(1) from None
+
+    return wrapper
+
 
 app = typer.Typer(
     name="job-scout",
@@ -16,13 +91,25 @@ app = typer.Typer(
     add_completion=False,
 )
 
+ProfileReq = Annotated[str, typer.Option("--profile", "-p", help="Profile name (folder).")]
 ProfileOpt = Annotated[
     str | None, typer.Option("--profile", "-p", help="Profile name (folder under profiles/).")
 ]
 
 
-def _not_implemented(command: str) -> None:
-    typer.echo(f"job-scout {command}: not implemented yet")
+def _print_user_error(exc: JobScoutError) -> None:
+    typer.echo(f"Error: {exc.message}", err=True)
+    if exc.hint:
+        typer.echo(f"Hint: {exc.hint}", err=True)
+
+
+def _print_unexpected_error(exc: Exception, *, verbose: bool) -> None:
+    typer.echo(
+        f"Unexpected error: {type(exc).__name__}: {exc} (re-run with -v for the full traceback)",
+        err=True,
+    )
+    if verbose:
+        typer.echo(traceback.format_exc(), err=True)
 
 
 def _version_callback(value: bool) -> None:
@@ -33,6 +120,7 @@ def _version_callback(value: bool) -> None:
 
 @app.callback()
 def _root(
+    ctx: typer.Context,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Show debug logs.")] = False,
     profiles_dir: Annotated[
         Path | None,
@@ -49,90 +137,392 @@ def _root(
     ] = False,
 ) -> None:
     """Global options shared by every command."""
+    setup_logging(verbose)
+    _state["verbose"] = verbose
+    ctx.meta[_ROOT_KEY] = resolve_profiles_root(profiles_dir)
+
+
+# --------------------------------------------------------------------------- helpers
+
+
+def _root_dir(ctx: typer.Context) -> Path:
+    root: Path = ctx.meta[_ROOT_KEY]
+    return root
+
+
+def _profile_paths(ctx: typer.Context, name: str) -> ProfilePaths:
+    """Paths of an existing profile folder (validates the name)."""
+    root = _root_dir(ctx)
+    validate_profile_name(name)
+    directory = root / name
+    if not directory.is_dir():
+        known = list_profiles(root)
+        listed = f"Existing profiles: {', '.join(known)}. " if known else ""
+        raise ProfileError(
+            f"Profile {name!r} not found in {root}.",
+            hint=f"{listed}Create one with: job-scout init {name}",
+        )
+    return ProfilePaths.for_root(directory)
+
+
+def _open_existing_db(paths: ProfilePaths, name: str) -> SQLiteStorage:
+    if not paths.db.is_file():
+        raise ProfileError(
+            f"No stored jobs yet for profile {name!r}.",
+            hint=f"Run: job-scout run --profile {name}",
+        )
+    return SQLiteStorage(paths.db)
+
+
+def _flatten(values: Sequence[str] | None) -> list[str] | None:
+    """Split repeatable comma lists (``--sources a,b --sources c``) into one list."""
+    if not values:
+        return None
+    names = [part.strip() for value in values for part in value.split(",") if part.strip()]
+    return names or None
+
+
+def _parse_status(text: str) -> JobStatus:
+    try:
+        return JobStatus(text.strip().lower())
+    except ValueError:
+        valid = ", ".join(status.value for status in JobStatus)
+        raise JobScoutError(f"Unknown status {text!r}.", hint=f"Use one of: {valid}.") from None
+
+
+def _fit(text: str, width: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def _load_settings_for(paths: ProfilePaths) -> Settings:
+    settings = load_settings(paths.env)
+    register_settings_secrets(settings)
+    return settings
+
+
+# --------------------------------------------------------------------------- init
 
 
 @app.command()
-def init(name: Annotated[str, typer.Argument(help="New profile name.")]) -> None:
+@_guarded
+def init(
+    ctx: typer.Context, name: Annotated[str, typer.Argument(help="New profile name.")]
+) -> None:
     """Create a new profile from the example."""
-    _not_implemented("init")
+    path = init_profile(name, _root_dir(ctx))
+    typer.echo(f"Created profile '{name}' in {path}")
+    typer.echo("The live job sources are switched on and the offline demo source is off.")
+    typer.echo("")
+    typer.echo("Next steps:")
+    typer.echo(f"  1. Paste your CV into {path / 'cv.md'}")
+    typer.echo(f"  2. Edit {path / 'profile.yaml'} (titles, skills, places, limits)")
+    typer.echo(f"  3. Choose an AI in {path / '.env'} (the default 'mock' gives fake scores)")
+    typer.echo(f"  4. Check the setup:  job-scout doctor --profile {name}")
+    typer.echo(f"  5. Run it:           job-scout run --profile {name}")
+
+
+# --------------------------------------------------------------------------- run
+
+
+def _print_run_summary(result: PipelineResult, profile_name: str) -> None:
+    stats = result.stats
+    mode = " (dry run: nothing saved, fake AI scores)" if stats.dry_run else ""
+    typer.echo(f"Run finished for profile '{profile_name}'{mode}")
+    for source in stats.sources:
+        detail = f"{source.job_count} jobs" if source.ok else f"FAILED: {source.error}"
+        typer.echo(f"  source {source.name}: {detail}")
+    typer.echo(
+        f"  fetched {stats.fetched} | new {stats.new_jobs} | filtered out {stats.filtered_out} "
+        f"| sent to AI {stats.preranked} | scored {stats.scored} "
+        f"({stats.cache_hits} from cache) | failed {stats.scoring_failures}"
+    )
+    if stats.new_jobs == 0 and stats.fetched:
+        typer.echo("  No new jobs since the last run: 0 AI calls made.")
+    _print_top(result.entries)
+    typer.echo(f"Digest: {stats.digest_html}")
+    typer.echo(f"        {stats.digest_md}")
+    typer.echo(result.usage_line)
+    failed = [s.name for s in stats.sources if not s.ok]
+    if failed:
+        typer.echo(f"Failed sources: {', '.join(failed)} (run `job-scout sources` to check)")
+
+
+def _print_top(entries: Sequence[ScoredJob]) -> None:
+    if not entries:
+        typer.echo("  No new matching jobs this run.")
+        return
+    typer.echo("Top results:")
+    for entry in entries[:_TOP_RESULTS]:
+        job = entry.job
+        title = _fit(f"{job.title} at {job.company}", 60)
+        typer.echo(f"  {entry.result.score:>3}  {job.job_id[:8]}  {title}")
 
 
 @app.command()
+@_guarded
 def run(
-    profile: ProfileOpt = None,
-    dry_run: Annotated[bool, typer.Option("--dry-run", help="No paid calls, no writes.")] = False,
+    ctx: typer.Context,
+    profile: ProfileReq,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Fake AI, nothing saved or sent.")
+    ] = False,
     sources: Annotated[
-        list[str] | None, typer.Option("--sources", help="Comma list of sources (repeatable).")
+        list[str] | None,
+        typer.Option("--sources", help="Comma list of sources (repeatable)."),
     ] = None,
-    limit: Annotated[int | None, typer.Option("--limit", help="Max jobs per source.")] = None,
+    limit: Annotated[
+        int | None, typer.Option("--limit", min=1, help="Max jobs per source.")
+    ] = None,
 ) -> None:
     """Fetch, rank and score jobs for a profile."""
-    _not_implemented("run")
+    loaded = load_profile(profile, _root_dir(ctx))
+    settings = _settings_for_run(loaded.paths, dry_run=dry_run)
+    result = run_pipeline_detailed(
+        loaded, settings, dry_run=dry_run, source_names=_flatten(sources), limit=limit
+    )
+    _print_run_summary(result, profile)
+
+
+def _settings_for_run(paths: ProfilePaths, *, dry_run: bool) -> Settings:
+    """Settings for ``run``; a dry run never needs a working AI key."""
+    try:
+        return _load_settings_for(paths)
+    except JobScoutError as exc:
+        if not dry_run:
+            raise
+        typer.echo(f"Note: settings ignored in dry run ({exc.message})", err=True)
+        return Settings()
+
+
+# --------------------------------------------------------------------------- report
 
 
 @app.command()
+@_guarded
 def report(
-    profile: ProfileOpt = None,
+    ctx: typer.Context,
+    profile: ProfileReq,
     no_open: Annotated[bool, typer.Option("--no-open", help="Do not open the browser.")] = False,
     markdown: Annotated[
         bool, typer.Option("--markdown", help="Print the Markdown digest.")
     ] = False,
 ) -> None:
     """Show or open the latest digest."""
-    _not_implemented("report")
+    paths = _profile_paths(ctx, profile)
+    latest = latest_digest(paths.reports_dir)
+    if latest is None:
+        raise ProfileError(
+            f"No digest yet for profile {profile!r}.",
+            hint=f"Run: job-scout run --profile {profile}",
+        )
+    if markdown:
+        md_path = latest.with_suffix(".md")
+        if not md_path.is_file():
+            raise ProfileError(f"Markdown digest {md_path} is missing.")
+        typer.echo(md_path.read_text(encoding="utf-8"))
+        return
+    typer.echo(f"Latest digest: {latest}")
+    if not no_open and not webbrowser.open(latest.resolve().as_uri()):
+        typer.echo("Could not open a browser; open the file above yourself.", err=True)
+
+
+# --------------------------------------------------------------------------- list
+
+
+def _row(record: JobRecord) -> str:
+    job = record.job
+    scored = record.scored
+    score = f"{scored.result.score:>5}" if scored else "    -"
+    tier = scored.tier.value if scored else "-"
+    return (
+        f"{job.job_id[:8]:<8}  {score}  {tier:<7}  {record.status.value:<12}  "
+        f"{_fit(job.title, 38):<38}  {_fit(job.company, 22):<22}  "
+        f"{_fit(job.location, 20):<20}  {job.source}"
+    )
+
+
+def _print_job_table(records: Sequence[JobRecord]) -> None:
+    header = (
+        f"{'ID':<8}  {'SCORE':>5}  {'TIER':<7}  {'STATUS':<12}  {'TITLE':<38}  "
+        f"{'COMPANY':<22}  {'LOCATION':<20}  SOURCE"
+    )
+    typer.echo(header)
+    for record in records:
+        typer.echo(_row(record))
+    typer.echo(f"{len(records)} job(s)")
 
 
 @app.command("list")
+@_guarded
 def list_jobs(
-    profile: ProfileOpt = None,
+    ctx: typer.Context,
+    profile: ProfileReq,
     status: Annotated[
         list[str] | None, typer.Option("--status", help="Only these statuses (repeatable).")
     ] = None,
-    min_score: Annotated[int | None, typer.Option("--min-score", help="Minimum score.")] = None,
-    limit: Annotated[int, typer.Option("--limit", help="Max rows.")] = 50,
+    min_score: Annotated[
+        int | None, typer.Option("--min-score", min=0, max=100, help="Minimum score.")
+    ] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1, help="Max rows.")] = 50,
     all_jobs: Annotated[bool, typer.Option("--all", help="Include unscored jobs.")] = False,
 ) -> None:
     """List stored jobs."""
-    _not_implemented("list")
+    paths = _profile_paths(ctx, profile)
+    statuses = [_parse_status(s) for s in status] if status else None
+    query = JobQuery(statuses=statuses, min_score=min_score, scored_only=not all_jobs, limit=limit)
+    with _open_existing_db(paths, profile) as storage:
+        records = storage.list_jobs(query)
+    if not records:
+        typer.echo(
+            f"No matching jobs. Try fewer filters, --all, or run: job-scout run --profile {profile}"
+        )
+        return
+    _print_job_table(records)
+
+
+# --------------------------------------------------------------------------- mark / tailor
+
+
+def _resolve(storage: Storage, job_id: str) -> str:
+    return storage.resolve_job_id(job_id)
 
 
 @app.command()
+@_guarded
 def mark(
+    ctx: typer.Context,
     job_id: Annotated[str, typer.Argument(help="Job id or unique prefix (4+ chars).")],
     status: Annotated[str, typer.Argument(help="New status.")],
-    profile: ProfileOpt = None,
+    profile: ProfileReq,
     note: Annotated[str | None, typer.Option("--note", help="Optional note.")] = None,
 ) -> None:
     """Set the tracking status of a job."""
-    _not_implemented("mark")
+    new_status = _parse_status(status)
+    paths = _profile_paths(ctx, profile)
+    with _open_existing_db(paths, profile) as storage:
+        full_id = _resolve(storage, job_id)
+        storage.set_status(full_id, new_status, note)
+        job = storage.get_job(full_id)
+    title = f" ({job.title} at {job.company})" if job else ""
+    typer.echo(f"Marked {full_id[:8]}{title} as {new_status.value}")
 
 
 @app.command()
+@_guarded
 def tailor(
+    ctx: typer.Context,
     job_id: Annotated[str, typer.Argument(help="Job id or unique prefix (4+ chars).")],
-    profile: ProfileOpt = None,
+    profile: ProfileReq,
 ) -> None:
     """Draft a tailored CV summary and cover letter for a job."""
-    _not_implemented("tailor")
+    loaded = load_profile(profile, _root_dir(ctx))
+    settings = _load_settings_for(loaded.paths)
+    with _open_existing_db(loaded.paths, profile) as storage:
+        full_id = _resolve(storage, job_id)
+        job = storage.get_job(full_id)
+        scored = storage.get_score(full_id)
+    if job is None:  # pragma: no cover - resolve_job_id guarantees the job exists
+        raise ProfileError(f"Job {job_id!r} disappeared from the database.")
+    provider = get_provider(settings)
+    markdown, response = tailor_job(
+        job, loaded, provider, scored.result if scored is not None else None
+    )
+    try:
+        path = write_tailored(markdown, loaded.paths.reports_dir, job)
+    except OSError as exc:
+        raise JobScoutError(f"Could not write the draft: {exc}") from exc
+    tracker = UsageTracker()
+    tracker.record(response)
+    typer.echo(f"Draft saved: {path}")
+    typer.echo("It is an AI draft: review and fact-check it before sending anything.")
+    typer.echo(tracker.summary_line(provider.model))
+
+
+# --------------------------------------------------------------------------- sources
+
+
+def _source_state(source: Source, enabled_for: dict[str, bool] | None) -> str:
+    enabled = source.enabled_by_default if enabled_for is None else enabled_for[source.name]
+    return "on" if enabled else "off"
+
+
+def _quiet_health(found: Sequence[Source]) -> list[SourceHealth]:
+    """Run the health checks; the table below shows failures, so mute duplicate warnings."""
+    registry_log = logging.getLogger("job_scout.sources.registry")
+    previous = registry_log.level
+    registry_log.setLevel(logging.ERROR)
+    try:
+        return check_health(found)
+    finally:
+        registry_log.setLevel(previous)
+
+
+def _health_text(health: SourceHealth | None) -> str:
+    if health is None:
+        return "-"
+    marker = {
+        HealthStatus.OK: "ok",
+        HealthStatus.DEGRADED: "degraded",
+        HealthStatus.FAILING: "FAILING",
+        HealthStatus.DISABLED: "disabled",
+    }[health.status]
+    return f"{marker}: {health.message}" if health.message else marker
 
 
 @app.command()
+@_guarded
 def sources(
+    ctx: typer.Context,
     profile: ProfileOpt = None,
     no_check: Annotated[bool, typer.Option("--no-check", help="Skip live health checks.")] = False,
 ) -> None:
     """List job sources and their health."""
-    _not_implemented("sources")
+    found = discover_sources()
+    enabled_for: dict[str, bool] | None = None
+    if profile is not None:
+        paths = _profile_paths(ctx, profile)
+        loaded_profile = load_profile_yaml(paths.root, profile)
+        enabled_for = {name: is_enabled(src, loaded_profile) for name, src in found.items()}
+    typer.echo("Checking sources..." if not no_check else "Sources:")
+    health = {} if no_check else {h.name: h for h in _quiet_health(list(found.values()))}
+    for name, source in found.items():
+        typer.echo(f"{name:<15} {_source_state(source, enabled_for):<4} {source.description}")
+        if source.disabled_reason and not source.enabled_by_default:
+            typer.echo(f"{'':<20} off by default: {source.disabled_reason}")
+        if not no_check:
+            typer.echo(f"{'':<20} health: {_health_text(health.get(name))}")
+
+
+# --------------------------------------------------------------------------- doctor
+
+
+def _print_check(check: DoctorCheck) -> None:
+    label, color = {
+        "ok": ("ok  ", typer.colors.GREEN),
+        "warn": ("warn", typer.colors.YELLOW),
+        "fail": ("FAIL", typer.colors.RED),
+    }[check.status]
+    typer.echo(f"[{typer.style(label, fg=color)}] {check.name}: {check.message}")
 
 
 @app.command()
+@_guarded
 def doctor(
+    ctx: typer.Context,
     profile: ProfileOpt = None,
     no_network: Annotated[bool, typer.Option("--no-network", help="Skip network checks.")] = False,
     check_llm: Annotated[bool, typer.Option("--check-llm", help="Test the AI provider.")] = False,
 ) -> None:
     """Diagnose the environment."""
-    _not_implemented("doctor")
+    checks = run_doctor(_root_dir(ctx), profile, check_network=not no_network, check_llm=check_llm)
+    for check in checks:
+        _print_check(check)
+    failed = sum(1 for c in checks if c.status == "fail")
+    warned = sum(1 for c in checks if c.status == "warn")
+    typer.echo(f"{len(checks) - failed - warned} ok, {warned} warning(s), {failed} failed")
+    if failed:
+        raise typer.Exit(1)
 
 
 def main() -> None:

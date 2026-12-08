@@ -178,9 +178,9 @@ def eligibility_chip(job: Job, remote_from: str | None) -> tuple[str, str]:
     if job.remote_type is not RemoteType.REMOTE:
         return "", ""
     found: RemoteEligibility = remote_regions(job.location, job.description)
-    if found.worldwide:
+    if found.explicit_worldwide:
         return "Open worldwide", "open"
-    if not found.restricted:
+    if not found.restricted:  # includes a bare "Remote": it does not say who may apply
         return "Region unclear", "unclear"
     if remote_from is not None and found.allows(remote_from) is not False:
         return f"Open to {found.describe()}", "open"

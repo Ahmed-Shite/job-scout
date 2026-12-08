@@ -697,6 +697,8 @@ class RemoteEligibility:
     countries: frozenset[str] = frozenset()
     regions: frozenset[str] = frozenset()
     restricted: bool = False
+    # True only for worldwide wording ("Anywhere", "Global"), never for a bare "Remote".
+    explicit_worldwide: bool = False
 
     def allows(self, country: str) -> bool | None:
         """True if open to ``country``, False if limited elsewhere, None if unknown."""
@@ -752,6 +754,7 @@ class _Found:
     """Mutable accumulator while scanning a location or a description."""
 
     worldwide: bool = False
+    explicit_worldwide: bool = False
     countries: set[str] = field(default_factory=set)
     regions: set[str] = field(default_factory=set)
 
@@ -776,8 +779,10 @@ def _scan_location(location: str) -> _Found:
         folded = _fold_with_abbreviations(part)
         if _NOT_A_RESTRICTION_RE.search(folded):
             continue
-        if _BARE_REMOTE_RE.match(folded) or _WORLDWIDE_RE.search(folded):
+        explicit = _WORLDWIDE_RE.search(folded) is not None
+        if explicit or _BARE_REMOTE_RE.match(folded):
             found.worldwide = True
+            found.explicit_worldwide = found.explicit_worldwide or explicit
         found.add_places(folded, _LOC_PLACE_RE)
     return found
 
@@ -880,8 +885,9 @@ def remote_regions(job_location: str, description: str) -> RemoteEligibility:
     """Work out who a remote job is open to.
 
     The location field is the structured signal and is read first: "Worldwide",
-    "Anywhere" or a bare "Remote" mean worldwide; countries, regions and lists such as
-    "USA, Canada" or "Europe only" mean restricted. Only when the location field
+    "Anywhere" means worldwide (a bare "Remote" counts as worldwide for the hard filter,
+    so it is never dropped, but ``explicit_worldwide`` stays False); countries, regions
+    and lists such as "USA, Canada" or "Europe only" mean restricted. Only when the location field
     gives no restriction is the description scanned, and then only for explicit
     phrases ("US only", "must be based in ...", "authorized to work in ...",
     "résider en France"). A company address or "offices in ..." is never a restriction.
@@ -896,6 +902,7 @@ def remote_regions(job_location: str, description: str) -> RemoteEligibility:
         countries=frozenset(found.countries),
         regions=frozenset(found.regions),
         restricted=found.restricted,
+        explicit_worldwide=found.explicit_worldwide and not found.restricted,
     )
 
 

@@ -390,6 +390,12 @@ class TestEligibilityChip:
             ("USA Only", None, "Limited to United States", "limited"),
             ("EMEA", None, "Limited to EMEA", "limited"),
             ("", "MA", "Region unclear", "unclear"),
+            ("Remote", "MA", "Region unclear", "unclear"),
+            ("Remote job", None, "Region unclear", "unclear"),
+            ("Homeoffice", "MA", "Region unclear", "unclear"),
+            ("Anywhere", "MA", "Open worldwide", "open"),
+            ("Global", None, "Open worldwide", "open"),
+            ("Remote, worldwide", "MA", "Open worldwide", "open"),
         ],
     )
     def test_chip_text_in_every_format(

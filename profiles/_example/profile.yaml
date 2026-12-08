@@ -52,6 +52,15 @@ countries:
   - MA
   - FR
 
+# The country you actually work from (ISO 3166-1 alpha-2, upper case), for REMOTE jobs.
+# When set, a remote job whose ad limits it to other places is dropped, for example
+# "US only", "Americas", "Europe only", "must be based in the UK", "EU work permit
+# required". Worldwide jobs, jobs that name your country and jobs open to a region
+# that contains it (here MA is in Africa, North Africa, MENA and EMEA) are kept.
+# The AI is told too, and flags unclear eligibility. Leave it out to switch this off.
+# Set it to YOUR country: this example assumes the fictional candidate lives in Morocco.
+remote_from: MA
+
 # Work modes you accept: remote, hybrid, onsite.
 # Jobs marked as "unknown" are never removed for this reason.
 remote_types:

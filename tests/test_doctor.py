@@ -260,3 +260,36 @@ def test_llm_ping_is_not_run_when_settings_fail(root: Path) -> None:
     (directory / ".env").write_text("JOB_SCOUT_PROVIDER=anthropic\n", encoding="utf-8")
     names = _by_name(run_doctor(root, "amy", check_network=False, check_llm=True))
     assert "amy: AI ping" not in names
+
+
+def _set_remote_from(directory: Path, value: str | None) -> None:
+    path = directory / "profile.yaml"
+    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if "remote_from" not in ln]
+    if value is not None:
+        lines.append(f"remote_from: {value}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_remote_from_missing_warns_when_remote_jobs_are_wanted(root: Path) -> None:
+    _set_remote_from(_make_profile(root), None)
+    checks = _by_name(run_doctor(root, "amy", check_network=False))
+    check = checks["amy: remote_from"]
+    assert check.status == "warn"
+    assert "remote_from: <your country code>" in check.message
+
+
+def test_remote_from_set_has_no_warning(root: Path) -> None:
+    _set_remote_from(_make_profile(root), "MA")
+    assert "amy: remote_from" not in _by_name(run_doctor(root, "amy", check_network=False))
+
+
+def test_remote_from_not_needed_without_remote_jobs(root: Path) -> None:
+    import yaml
+
+    directory = _make_profile(root)
+    path = directory / "profile.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data.pop("remote_from", None)
+    data["remote_types"] = ["onsite", "hybrid"]
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert "amy: remote_from" not in _by_name(run_doctor(root, "amy", check_network=False))

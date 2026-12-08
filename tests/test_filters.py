@@ -238,3 +238,136 @@ class TestApplyHardFilters:
 
     def test_empty(self, sample_profile: Profile) -> None:
         assert apply_hard_filters([], sample_profile) == ([], [])
+
+
+class TestRemoteEligibility:
+    """The ``remote_from`` rule (ARCHITECTURE.md section 3.1, rule 6)."""
+
+    @pytest.fixture
+    def morocco(self) -> Profile:
+        return profile(remote_from="ma", countries=["MA", "FR"])
+
+    def remote(self, make_job: MakeJob, location: str, description: str = "") -> Job:
+        return make_job(
+            location=location,
+            description=description,
+            remote_type=RemoteType.REMOTE,
+            country=None,
+        )
+
+    @pytest.mark.parametrize(
+        ("location", "reason"),
+        [
+            ("USA Only", "remote but limited to United States; you work from MA"),
+            ("Americas", "remote but limited to Americas; you work from MA"),
+            ("Sub-Saharan Africa", "remote but limited to Sub-Saharan Africa; you work from MA"),
+            ("Germany", "remote but limited to Germany; you work from MA"),
+            ("LATAM, APAC", "remote but limited to LATAM, APAC; you work from MA"),
+        ],
+    )
+    def test_limited_remote_is_rejected(
+        self, make_job: MakeJob, morocco: Profile, location: str, reason: str
+    ) -> None:
+        assert check_job(self.remote(make_job, location), morocco, NOW) == reason
+
+    @pytest.mark.parametrize(
+        "location",
+        [
+            "Worldwide",
+            "Anywhere",
+            "Remote",
+            "EMEA",
+            "Africa",
+            "MENA",
+            "Morocco",
+            "France",
+            "Europe",
+        ],
+    )
+    def test_open_remote_is_kept(self, make_job: MakeJob, location: str) -> None:
+        morocco = profile(remote_from="MA", countries=["MA", "FR"])
+        job = self.remote(make_job, location)
+        assert check_job(job, morocco, NOW) is None
+
+    def test_countries_list_is_also_accepted_but_other_countries_are_not(
+        self, make_job: MakeJob
+    ) -> None:
+        only_morocco = profile(remote_from="MA", countries=["MA"])
+        assert check_job(self.remote(make_job, "France"), only_morocco, NOW) is not None
+        assert check_job(self.remote(make_job, "Europe"), only_morocco, NOW) is not None
+
+    def test_worldwide_job_at_a_us_company_is_kept(
+        self, make_job: MakeJob, morocco: Profile
+    ) -> None:
+        job = make_job(
+            location="Worldwide",
+            country="US",  # filled in by an older normalize pass
+            description="Headquartered in San Francisco.",
+            remote_type=RemoteType.REMOTE,
+        )
+        assert check_job(job, morocco, NOW) is None
+
+    def test_restriction_only_in_the_description(self, make_job: MakeJob, morocco: Profile) -> None:
+        job = self.remote(make_job, "", "You must be based in the United States.")
+        assert check_job(job, morocco, NOW) == (
+            "remote but limited to United States; you work from MA"
+        )
+
+    def test_company_address_is_not_a_restriction(
+        self, make_job: MakeJob, morocco: Profile
+    ) -> None:
+        job = self.remote(make_job, "", "We have offices in New York and Berlin. Fully remote.")
+        assert check_job(job, morocco, NOW) is None
+
+    def test_nothing_known_never_excludes(self, make_job: MakeJob, morocco: Profile) -> None:
+        job = make_job(location="", description="", remote_type=RemoteType.REMOTE, country=None)
+        assert check_job(job, morocco, NOW) is None
+
+    def test_unknown_work_mode_with_remote_signal_is_checked(
+        self, make_job: MakeJob, morocco: Profile
+    ) -> None:
+        job = make_job(
+            location="USA Only",
+            description="Fully remote.",
+            remote_type=RemoteType.UNKNOWN,
+            country=None,
+        )
+        assert check_job(job, morocco, NOW) is not None
+
+    def test_unknown_work_mode_without_remote_signal_is_ignored(
+        self, make_job: MakeJob, morocco: Profile
+    ) -> None:
+        job = make_job(
+            location="Texas, USA",
+            description="Join our office.",
+            remote_type=RemoteType.UNKNOWN,
+            country=None,
+        )
+        assert check_job(job, morocco, NOW) is None
+
+    def test_feature_is_off_without_remote_from(self, make_job: MakeJob) -> None:
+        off = profile(countries=["MA", "FR"])
+        assert check_job(self.remote(make_job, "USA Only"), off, NOW) is None
+        # the old behaviour stays: a remote job in a single foreign country is dropped
+        job = make_job(location="Germany", remote_type=RemoteType.REMOTE, country="DE")
+        assert check_job(job, off, NOW) == "country DE not in profile"
+
+    def test_onsite_and_hybrid_keep_the_country_rule(
+        self, make_job: MakeJob, morocco: Profile
+    ) -> None:
+        onsite = make_job(location="Berlin", remote_type=RemoteType.ONSITE, country="DE")
+        hybrid = make_job(location="Paris", remote_type=RemoteType.HYBRID, country="FR")
+        assert check_job(onsite, morocco, NOW) == "country DE not in profile"
+        assert check_job(hybrid, morocco, NOW) is None
+
+    def test_unknown_home_country_keeps_region_limited_jobs(self, make_job: MakeJob) -> None:
+        odd = profile(remote_from="ZZ")
+        assert check_job(self.remote(make_job, "Europe"), odd, NOW) is None
+        assert check_job(self.remote(make_job, "USA"), odd, NOW) is not None
+
+    def test_runs_in_apply_hard_filters(self, make_job: MakeJob, morocco: Profile) -> None:
+        keep = self.remote(make_job, "EMEA")
+        drop = self.remote(make_job, "North America")
+        kept, rejected = apply_hard_filters([keep, drop], morocco, now=NOW)
+        assert kept == [keep]
+        assert rejected[0].reason.startswith("remote but limited to North America")

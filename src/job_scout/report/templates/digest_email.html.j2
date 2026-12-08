@@ -56,6 +56,10 @@
     <p style="margin:8px 0 0;font-size:14px;color:{{ muted }};">
       {%- if c.location %}<span style="display:inline-block;margin-right:14px;">{{ c.location }}</span>{% endif %}
       {%- if c.remote %}<span style="display:inline-block;margin-right:14px;">{{ c.remote }}</span>{% endif %}
+      {%- if c.eligibility %}<span style="display:inline-block;margin:2px 14px 2px 0;padding:1px 10px;border-radius:999px;font-size:13px;
+        {%- if c.eligibility_kind == 'limited' %}background:#fbeceb;border:1px solid #9a1b1b;color:#9a1b1b;
+        {%- elif c.eligibility_kind == 'unclear' %}border:1px dashed {{ muted }};color:{{ muted }};
+        {%- else %}background:{{ chip }};border:1px solid {{ line }};color:{{ ink }};{% endif %}">{{ c.eligibility }}</span>{% endif %}
       {%- if c.salary %}<span style="display:inline-block;margin-right:14px;">{{ c.salary }}</span>{% endif %}
       <span style="display:inline-block;margin-right:14px;">via {{ c.source }}</span>
       {%- if c.posted %}<span style="display:inline-block;margin-right:14px;">Posted {{ c.posted }}</span>{% endif %}

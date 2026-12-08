@@ -29,6 +29,7 @@ from job_scout.interfaces import (
     SeniorityMatch,
     Tier,
 )
+from job_scout.normalize import RemoteEligibility, remote_regions
 
 logger = logging.getLogger("job_scout.report.digest")
 
@@ -97,6 +98,8 @@ class CardView:
     mark_head: str  # ``mark_cmd`` without the trailing ``--profile`` option, for wrapping
     mark_opt: str
     tailor_cmd: str
+    eligibility: str = ""  # "Open worldwide", "Open to EMEA", "Region unclear"; "" if not remote
+    eligibility_kind: str = ""  # "open", "limited" or "unclear" (a CSS class); "" if not remote
 
 
 @dataclass(frozen=True)
@@ -167,8 +170,26 @@ def source_label(name: str) -> str:
     return _SOURCE_LABELS.get(name) or name.replace("_", " ").title()
 
 
-def _card(entry: ScoredJob, profile_name: str) -> CardView:
+def eligibility_chip(job: Job, remote_from: str | None) -> tuple[str, str]:
+    """Short "who can apply" text and its kind for a remote job; ``("", "")`` for others.
+
+    Built from the same parser as the hard filter (``normalize.remote_regions``).
+    """
+    if job.remote_type is not RemoteType.REMOTE:
+        return "", ""
+    found: RemoteEligibility = remote_regions(job.location, job.description)
+    if found.worldwide:
+        return "Open worldwide", "open"
+    if not found.restricted:
+        return "Region unclear", "unclear"
+    if remote_from is not None and found.allows(remote_from) is not False:
+        return f"Open to {found.describe()}", "open"
+    return f"Limited to {found.describe()}", "limited"
+
+
+def _card(entry: ScoredJob, profile_name: str, remote_from: str | None = None) -> CardView:
     job, result = entry.job, entry.result
+    eligibility, eligibility_kind = eligibility_chip(job, remote_from)
     short_id = job.job_id[:SHORT_ID_LEN]
     profile_opt = f" --profile {profile_name}" if profile_name else ""
     return CardView(
@@ -192,6 +213,8 @@ def _card(entry: ScoredJob, profile_name: str) -> CardView:
         mark_head=f"job-scout mark {short_id} shortlisted",
         mark_opt=profile_opt.strip(),
         tailor_cmd=f"job-scout tailor {short_id}{profile_opt}",
+        eligibility=eligibility,
+        eligibility_kind=eligibility_kind,
     )
 
 
@@ -202,11 +225,13 @@ def select_entries(entries: Sequence[ScoredJob], limit: int) -> list[ScoredJob]:
     return shown[:limit]
 
 
-def build_sections(entries: Sequence[ScoredJob], profile_name: str) -> list[SectionView]:
+def build_sections(
+    entries: Sequence[ScoredJob], profile_name: str, remote_from: str | None = None
+) -> list[SectionView]:
     """Group already-selected entries by tier, skipping empty tiers."""
     sections: list[SectionView] = []
     for tier in _TIER_ORDER:
-        cards = [_card(e, profile_name) for e in entries if e.tier is tier]
+        cards = [_card(e, profile_name, remote_from) for e in entries if e.tier is tier]
         if cards:
             sections.append(SectionView(tier.value, _TIER_LABELS[tier], _TIER_BLURBS[tier], cards))
     return sections
@@ -259,7 +284,7 @@ def _context(entries: Sequence[ScoredJob], profile: Profile, stats: RunStats) ->
         "run_date": stats.started_at.strftime("%Y-%m-%d %H:%M UTC"),
         "stats": stats,
         "cost_line": _cost_line(stats),
-        "sections": build_sections(shown, profile.name),
+        "sections": build_sections(shown, profile.name, profile.remote_from),
         "shown": len(shown),
         "hidden_note": hidden_note(entries, profile.results_per_digest),
     }

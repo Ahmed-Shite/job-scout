@@ -100,3 +100,18 @@ def test_health_check_failing_never_raises(monkeypatch: pytest.MonkeyPatch) -> N
 def test_health_check_degraded_when_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(demo, "_load_payload", lambda: [])
     assert DemoSource().health_check().status is HealthStatus.DEGRADED
+
+
+def test_data_has_region_limited_remote_jobs(jobs: list[Job]) -> None:
+    from job_scout.normalize import remote_regions
+
+    seen = {
+        j.source_job_id: remote_regions(j.location, j.description)
+        for j in jobs
+        if j.remote_type is RemoteType.REMOTE
+    }
+    assert seen["demo-027"].countries == {"US"}
+    assert seen["demo-028"].regions == {"Americas"}
+    assert seen["demo-029"].regions == {"EMEA"} and seen["demo-029"].allows("MA") is True
+    assert seen["demo-030"].countries == {"US"}  # only the description says so
+    assert seen["demo-026"].worldwide

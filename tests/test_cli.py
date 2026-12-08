@@ -113,7 +113,11 @@ def test_init_creates_profile_and_prints_next_steps(root: Path) -> None:
     assert (root / "friend" / ".env").is_file()
     assert "Next steps" in result.output
     assert "doctor --profile friend" in result.output
-    sources = yaml.safe_load((root / "friend" / "profile.yaml").read_text())["sources"]
+    assert "remote_from" in result.output
+    assert "countries" in result.output
+    scaffolded = yaml.safe_load((root / "friend" / "profile.yaml").read_text())
+    assert scaffolded["remote_from"] == "MA"  # copied from the example as is
+    sources = scaffolded["sources"]
     assert sources["demo"]["enabled"] is False
     assert sources["remotive"]["enabled"] is True
 

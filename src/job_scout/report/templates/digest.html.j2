@@ -107,6 +107,8 @@ h3 a { text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .skills dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { background: var(--chip); border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; font-size: 13px; overflow-wrap: anywhere; }
 .chip.gap { background: transparent; border-style: dashed; color: var(--muted); }
+.chip.elig-unclear { background: transparent; border-style: dashed; color: var(--muted); }
+.chip.elig-limited { background: var(--flag-bg); border-color: var(--flag); color: var(--flag); }
 .flags { margin: 12px 0 0; padding: 8px 12px 8px 28px; background: var(--flag-bg); color: var(--flag); border-radius: 4px; font-size: 14px; }
 .flags li { overflow-wrap: anywhere; }
 .flags-title { margin: 12px 0 -8px; font-size: 13px; color: var(--flag); font-weight: 600; }
@@ -178,6 +180,7 @@ footer { margin-top: 40px; font-size: 13px; color: var(--muted); }
       <div class="meta-wrap"><ul class="meta">
         {% if c.location %}<li>{{ c.location }}</li>{% endif %}
         {% if c.remote %}<li>{{ c.remote }}</li>{% endif %}
+        {% if c.eligibility %}<li><span class="chip elig-{{ c.eligibility_kind }}">{{ c.eligibility }}</span></li>{% endif %}
         {% if c.salary %}<li>{{ c.salary }}</li>{% endif %}
         <li>via {{ c.source }}</li>
         {% if c.posted %}<li>Posted {{ c.posted }}</li>{% endif %}

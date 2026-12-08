@@ -28,6 +28,7 @@ MUTATIONS: dict[str, Any] = {
     "skills": SkillsConfig(must_have=["Rust"], nice_to_have=["Go"]),
     "locations": ["Lyon"],
     "countries": ["DE"],
+    "remote_from": "MA",
     "remote_types": [RemoteType.REMOTE],
     "languages": ["de"],
     "contract_types": [ContractType.FREELANCE],

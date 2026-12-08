@@ -248,3 +248,23 @@ class TestErrorsAndUsage:
     def test_token_usage_add(self) -> None:
         total = TokenUsage(prompt_tokens=1, completion_tokens=2) + TokenUsage(prompt_tokens=3)
         assert (total.prompt_tokens, total.completion_tokens, total.total_tokens) == (4, 2, 6)
+
+
+class TestRemoteFrom:
+    def test_default_is_off(self) -> None:
+        assert Profile(target_titles=["x"]).remote_from is None
+
+    def test_upper_cased_and_stripped(self) -> None:
+        assert Profile(target_titles=["x"], remote_from=" ma ").remote_from == "MA"
+
+    def test_blank_means_off(self) -> None:
+        assert Profile(target_titles=["x"], remote_from="  ").remote_from is None
+
+    @pytest.mark.parametrize("value", ["MAR", "M", "1A", "Morocco"])
+    def test_bad_code_rejected(self, value: str) -> None:
+        with pytest.raises(ValidationError):
+            Profile(target_titles=["x"], remote_from=value)
+
+    def test_is_part_of_the_profile_hash(self, sample_profile: Profile) -> None:
+        other = sample_profile.model_copy(update={"remote_from": "MA"})
+        assert compute_profile_hash(other, "cv") != compute_profile_hash(sample_profile, "cv")

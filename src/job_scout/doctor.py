@@ -19,6 +19,7 @@ from job_scout.interfaces import (
     ProfileError,
     ProfilePaths,
     ProviderName,
+    RemoteType,
     Settings,
 )
 from job_scout.logging_setup import redact
@@ -178,6 +179,23 @@ def _check_profile_yaml(paths: ProfilePaths, name: str) -> DoctorCheck:
     return DoctorCheck(label, "ok", f"valid ({len(profile.target_titles)} target titles)")
 
 
+def _check_remote_from(paths: ProfilePaths, name: str) -> DoctorCheck | None:
+    """Warn when remote jobs are wanted but ``remote_from`` is unset (region limits ignored)."""
+    try:
+        profile = load_profile_yaml(paths.root, name)
+    except ProfileError:
+        return None  # the profile.yaml check already reports this
+    if RemoteType.REMOTE not in profile.remote_types or profile.remote_from is not None:
+        return None
+    return DoctorCheck(
+        f"{name}: remote_from",
+        "warn",
+        "remote jobs are wanted but remote_from is not set, so jobs limited to other "
+        "countries ('US only', 'Americas', ...) are not filtered out. Fix: add "
+        "'remote_from: <your country code>' (for example MA) to profile.yaml.",
+    )
+
+
 def _check_env_file(paths: ProfilePaths, label: str) -> DoctorCheck:
     if paths.env.is_file():
         return DoctorCheck(f"{label}: .env", "ok", "found")
@@ -265,7 +283,11 @@ def _check_profile(
         known = ", ".join(list_profiles(profiles_root)) or "none yet"
         message = f"{paths.root} not found (existing: {known}). Fix: job-scout init {name}"
         return [DoctorCheck(f"profile {name}", "fail", message)], None
-    checks = [_check_profile_yaml(paths, name), _check_cv(paths, name)]
+    checks = [_check_profile_yaml(paths, name)]
+    remote_warning = _check_remote_from(paths, name)
+    if remote_warning is not None:
+        checks.append(remote_warning)
+    checks.append(_check_cv(paths, name))
     checks.append(_check_env_file(paths, name))
     settings, settings_check = _load_settings_check(paths, name)
     checks.append(settings_check)

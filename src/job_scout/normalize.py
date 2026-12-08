@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from typing import Final, NamedTuple
@@ -20,6 +22,13 @@ from job_scout.interfaces import (
     Seniority,
     normalize_key_text,
     utcnow,
+)
+from job_scout.regions import (
+    EXTRA_COUNTRY_NAMES,
+    KNOWN_COUNTRIES,
+    REGION_ALIASES,
+    REGION_MEMBERS,
+    SUBDIVISION_NAMES,
 )
 
 logger = logging.getLogger(__name__)
@@ -615,6 +624,323 @@ def matches_search_terms(text: str, terms: Sequence[str]) -> bool:
         ):
             return True
     return False
+
+
+# --------------------------------------------------------------------------- #
+# Remote eligibility: "can someone living in country X apply to this remote job?"
+# --------------------------------------------------------------------------- #
+
+_ISO_ALL: Final = frozenset(_COUNTRY_NAMES) | frozenset(EXTRA_COUNTRY_NAMES)
+#: Place names that are too ambiguous to read from free text (a city that is also a word).
+_AMBIGUOUS_PLACES: Final = frozenset({"nice", "bale"})
+
+
+def _build_places() -> dict[str, tuple[str, str]]:
+    """Folded place phrase -> ("country", ISO code) or ("region", canonical name)."""
+    places: dict[str, tuple[str, str]] = {
+        key: ("country", code)
+        for key, code in _PLACE_TO_COUNTRY.items()
+        if key not in _AMBIGUOUS_PLACES
+    }
+    for table in (EXTRA_COUNTRY_NAMES, SUBDIVISION_NAMES):
+        for code, joined in table.items():
+            for name in joined.split("|"):
+                places[normalize_key_text(name)] = ("country", code)
+    for alias, region in REGION_ALIASES.items():
+        places[alias] = ("region", region)
+    return places
+
+
+_PLACES: Final = _build_places()
+
+
+def _alternatives(keys: Iterable[str]) -> str:
+    ordered = sorted(keys, key=lambda key: (-len(key), key))
+    return "|".join(re.escape(key).replace(r"\ ", r"\s+") for key in ordered)
+
+
+_LOC_PLACE_RE: Final = re.compile(rf"(?<![a-z0-9])(?:{_alternatives(_PLACES)})(?![a-z0-9])")
+# In running text a lower-case "us" is the pronoun; "US" is rewritten before folding.
+_DESC_ALT: Final = _alternatives(key for key in _PLACES if key != "us")
+
+_ABBREVIATIONS: Final = (
+    (re.compile(r"(?<![A-Za-z.])(?:U\.S\.A\.?|U\.S\.?|USA|US)(?![A-Za-z0-9])"), "United States"),
+    (re.compile(r"(?<![A-Za-z.])U\.K\.?(?![A-Za-z0-9])"), "UK"),
+    (re.compile(r"(?<![A-Za-z.])E\.U\.?(?![A-Za-z0-9])"), "EU"),
+)
+_DASHES: Final = re.compile(r"[\u2010-\u2015'\u2019-]")
+
+
+def _fold(text: str) -> str:
+    """Lower-case, strip accents, turn hyphens and apostrophes into spaces."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    plain = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return _DASHES.sub(" ", plain)
+
+
+def _fold_with_abbreviations(text: str) -> str:
+    for pattern, replacement in _ABBREVIATIONS:
+        text = pattern.sub(replacement, text)
+    return _fold(text)
+
+
+@dataclass(frozen=True)
+class RemoteEligibility:
+    """Who a remote job is open to, as far as the ad says.
+
+    ``worldwide`` and ``restricted`` are never both true. Neither true means the ad
+    says nothing usable ("unknown": never a reason to drop a job). ``regions`` holds
+    canonical names from ``regions.REGION_MEMBERS``.
+    """
+
+    worldwide: bool = False
+    countries: frozenset[str] = frozenset()
+    regions: frozenset[str] = frozenset()
+    restricted: bool = False
+
+    def allows(self, country: str) -> bool | None:
+        """True if open to ``country``, False if limited elsewhere, None if unknown."""
+        if self.worldwide or country in self.countries:
+            return True
+        if not self.restricted:
+            return None
+        if any(country in REGION_MEMBERS[name] for name in self.regions):
+            return True
+        if self.regions and country not in KNOWN_COUNTRIES:
+            return None  # a region we cannot place this country in: do not guess
+        return False
+
+    def describe(self, limit: int = 4) -> str:
+        """Short text such as ``EMEA`` or ``United States, Canada`` (empty if unrestricted)."""
+        names = [name for name in REGION_MEMBERS if name in self.regions]
+        names += sorted(place_label(code) for code in self.countries)
+        extra = len(names) - limit
+        shown = ", ".join(names[:limit])
+        return f"{shown} +{extra}" if extra > 0 else shown
+
+
+def place_label(code: str) -> str:
+    """English country name for an ISO code (``MA`` -> ``Morocco``); the code if unknown."""
+    names = _COUNTRY_NAMES.get(code)
+    if names:
+        return names[0].title()
+    extra = EXTRA_COUNTRY_NAMES.get(code)
+    return extra.split("|")[0].title() if extra else code
+
+
+_WORLDWIDE_RE: Final = re.compile(
+    r"\b(?:anywhere in the world|worldwide|world wide|global(?:ly)?"
+    r"|anywhere(?!\s+(?:in|within|across|inside)\b)"
+    r"|everywhere|international|any country|all countries|any location|around the world)\b"
+)
+_BARE_REMOTE_RE: Final = re.compile(
+    r"^\W*(?:(?:100%|fully|totally|full|completely)\s+)?remote(?:ly)?"
+    r"(?:\s+(?:first|friendly|work|job|position|only))?\W*$"
+)
+_PART_SPLIT_RE: Final = re.compile(r"[,;|/()\u2013\u2014\u00b7\u2022]|\s-\s|\s+(?:and|or|&|\+)\s+")
+_NOT_A_RESTRICTION_RE: Final = re.compile(
+    r"\b(?:excluding|excludes?|except|outside|not|preferred|preferably|ideal(?:ly)?|bonus)\b"
+)
+_NEGATED_RE: Final = re.compile(
+    r"(?:\b(?:not|no|without|never|neither|nor|ne|pas)|\b(?:don|doesn|didn|won|isn|aren|can) t"
+    r"|\bcannot)\s+(?:\w+\s+){0,3}$"
+)
+
+
+@dataclass
+class _Found:
+    """Mutable accumulator while scanning a location or a description."""
+
+    worldwide: bool = False
+    countries: set[str] = field(default_factory=set)
+    regions: set[str] = field(default_factory=set)
+
+    def add_places(self, text: str, pattern: re.Pattern[str]) -> None:
+        for match in pattern.finditer(text):
+            kind, value = _PLACES[re.sub(r"\s+", " ", match.group(0))]
+            (self.countries if kind == "country" else self.regions).add(value)
+
+    @property
+    def restricted(self) -> bool:
+        return bool(self.countries or self.regions)
+
+
+def _scan_location(location: str) -> _Found:
+    """Read the structured location field (``Worldwide``, ``USA, Canada``, ``Europe only``)."""
+    found = _Found()
+    for raw in _PART_SPLIT_RE.split(location):
+        part = raw.strip()
+        if len(part) == 2 and part.isupper() and part in _ISO_ALL:
+            found.countries.add(part)
+            continue
+        folded = _fold_with_abbreviations(part)
+        if _NOT_A_RESTRICTION_RE.search(folded):
+            continue
+        if _BARE_REMOTE_RE.match(folded) or _WORLDWIDE_RE.search(folded):
+            found.worldwide = True
+        found.add_places(folded, _LOC_PLACE_RE)
+    return found
+
+
+def _plist(alternatives: str) -> str:
+    """Regex for one or more places ("the US, Canada or the UK") as named group ``p``."""
+    one = rf"(?:{alternatives})(?![a-z0-9])"
+    sep = r"(?:\s*,\s*(?:(?:or|and)\s+|&\s*)?|\s*/\s*|\s+(?:or|and)\s+|\s*&\s*)(?:the\s+)?"
+    return (
+        rf"(?P<p>(?>(?<![a-z0-9])(?:the\s+)?{one}(?:{sep}{one})*))"
+        r"(?!\s*(?:time\s*zones?|timezones?|hours|time\b))"
+    )
+
+
+_OBLIGATION: Final = (
+    "(?:must|need to|needs to|have to|has to|should|required to|will need to"
+    "|are required to|is required to)"
+)
+_RESIDE: Final = (
+    "(?:(?:currently|physically|legally|permanently) )*(?:be )?(?:an? )?(?:based|located|living"
+    "|residing|domiciled|resident|reside|live|work(?: remotely)?) (?:in|within|from|inside|of)"
+)
+_PERMIT: Final = "(?:permit|authori[sz]ation|visa|eligibility)"
+_ARTICLE: Final = "(?:(?:la|le|les|l) )?"
+_ENGLISH_TEMPLATES: Final = (
+    "{P} only\\b",
+    "{P} (?:residents|citizens|candidates|applicants|nationals|taxpayers) only",
+    "{P} based (?:candidates?|applicants?|residents?|talent|individuals?|only|positions?"
+    "|roles?|jobs?)\\b",
+    f"{_OBLIGATION} {_RESIDE} {{P}}",
+    f"{_OBLIGATION} be (?:an? )?{{P}} (?:citizen|resident|national)s?",
+    "(?:authori[sz]ed|eligible|entitled|permitted|allowed|right) to work (?:\\w+ ){0,3}?"
+    "(?:in|within) {P}",
+    "work (?:authori[sz]ation|permit|eligibility) (?:in|for) {P}",
+    "(?:only|exclusively|solely) (?:(?:open to|available (?:to|for)|considering|accepting"
+    "|hiring|hire|for) )?(?:(?:candidates|applicants|residents|people|individuals) )?"
+    "(?:(?:currently )?(?:located|based|living|residing) )?(?:in|from|within|of) {P}",
+    "remote\\s*\\(\\s*{P}\\s*\\)",
+    "location\\s*:\\s*remote\\s*[,(\\s]\\s*{P}",
+    "remote (?:(?:position|role|job|work|opportunity) )?(?:in|within|from) {P}",
+    "anywhere (?:in|within|across|inside) {P}",
+    "(?:work|working|located|reside|residing|live|living|hiring|hire|candidates|applicants"
+    "|employees|based) (?:remotely )?(?:from )?(?:anywhere )?within {P}",
+    f"{{P}} work {_PERMIT} (?:is )?(?:required|needed|necessary|mandatory)",
+    f"(?:require[sd]?|needs?|must (?:have|hold|possess)|hold|valid|existing|current) "
+    f"(?:an? )?(?:valid )?{{P}} work {_PERMIT}",
+)
+_FRENCH_TEMPLATES: Final = (
+    f"resid(?:er|ant|ants|ent) (?:obligatoirement |exclusivement |imperativement )?"
+    f"(?:en|au|aux|dans) {_ARTICLE}{{P}}",
+    f"bas(?:e|ee|es|ees)(?:\\(e\\))?(?:\\(s\\))? (?:en|au|aux|dans) {_ARTICLE}{{P}} "
+    "(?:obligatoires?|obligatoirement|exclusivement|uniquement|imperatif)",
+    f"(?:uniquement|exclusivement|seulement) (?:en|au|aux|dans|depuis|pour) {_ARTICLE}{{P}}",
+    "{P} (?:uniquement|exclusivement|seulement)",
+    f"(?:devez|doit|doivent|dois) (?:imperativement |obligatoirement )?(?:etre (?:base|situe"
+    f"|domicilie|installe)\\w*|resider|habiter|vivre) (?:en|au|aux|dans) {_ARTICLE}{{P}}",
+    f"(?:autorise\\w* a travailler|autorisation de travail|permis de travail) (?:valide )?"
+    f"(?:en|au|aux|dans|pour) {_ARTICLE}{{P}}",
+)
+
+
+def _compile_templates() -> tuple[re.Pattern[str], ...]:
+    plist = _plist(_DESC_ALT)
+    compiled = []
+    for template in (*_ENGLISH_TEMPLATES, *_FRENCH_TEMPLATES):
+        spaced = template.replace(" ", r"\s+")
+        compiled.append(re.compile(spaced.replace("{P}", plist)))
+    return tuple(compiled)
+
+
+_RESTRICTION_PATTERNS: Final = _compile_templates()
+_DESC_PLACE_RE: Final = re.compile(rf"(?<![a-z0-9])(?:{_DESC_ALT})(?![a-z0-9])")
+_NEGATION_WINDOW: Final = 40
+#: "(United States only)" after a benefit is not a hiring rule; after "remote" or "location" it is.
+_ASIDE_OWNER_RE: Final = re.compile(r"(?:remote|location|based|hiring|role|position|job)\s*$")
+
+
+def _is_benefit_aside(folded: str, match: re.Match[str]) -> bool:
+    """True for a parenthetical like "(US only)" that is not attached to the job itself."""
+    start = match.start()
+    if start == 0 or folded[start - 1] != "(":
+        return False
+    return _ASIDE_OWNER_RE.search(folded[max(0, start - 20) : start - 1]) is None
+
+
+def _scan_description(description: str) -> _Found:
+    """Find explicit restriction phrases ("US only", "must be based in ...") in the ad text."""
+    found = _Found()
+    folded = _fold_with_abbreviations(description)
+    for pattern in _RESTRICTION_PATTERNS:
+        for match in pattern.finditer(folded):
+            before = folded[max(0, match.start() - _NEGATION_WINDOW) : match.start()]
+            if _NEGATED_RE.search(before) or _is_benefit_aside(folded, match):
+                continue
+            found.add_places(match.group("p"), _DESC_PLACE_RE)
+    return found
+
+
+def remote_regions(job_location: str, description: str) -> RemoteEligibility:
+    """Work out who a remote job is open to.
+
+    The location field is the structured signal and is read first: "Worldwide",
+    "Anywhere" or a bare "Remote" mean worldwide; countries, regions and lists such as
+    "USA, Canada" or "Europe only" mean restricted. Only when the location field
+    gives no restriction is the description scanned, and then only for explicit
+    phrases ("US only", "must be based in ...", "authorized to work in ...",
+    "résider en France"). A company address or "offices in ..." is never a restriction.
+    """
+    found = _scan_location(job_location)
+    if not found.restricted:
+        described = _scan_description(description)
+        if described.restricted:
+            found = described
+    return RemoteEligibility(
+        worldwide=found.worldwide and not found.restricted,
+        countries=frozenset(found.countries),
+        regions=frozenset(found.regions),
+        restricted=found.restricted,
+    )
+
+
+def is_remote_job(job: Job) -> bool:
+    """True for remote jobs, and for unknown ones whose text says "remote"."""
+    if job.remote_type is RemoteType.UNKNOWN:
+        return infer_remote_type(job.title, job.location, job.description) is RemoteType.REMOTE
+    return job.remote_type is RemoteType.REMOTE
+
+
+_TZ_ABBREVIATION_RE: Final = re.compile(
+    r"\b(PST|PDT|PT|EST|EDT|ET|CST|CDT|MST|MDT|AEST|AEDT|ACST|AWST|NZST|NZDT|JST|KST|SGT|HKT)\b"
+)
+_TZ_CONTEXT_RE: Final = re.compile(
+    r"hours|time ?zone|overlap|working|business|schedule|\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b"
+    r"|\b\d{1,2}\s?(?:-|to|\u2013)\s?\d{1,2}\b",
+    re.IGNORECASE,
+)
+_TZ_PHRASE_RE: Final = re.compile(
+    r"\b(?:us |u\.s\. |north american )?(pacific|eastern|central|mountain) "
+    r"(?:standard |daylight )?(?:time|hours|time ?zone)",
+    re.IGNORECASE,
+)
+_TZ_OFFSET_RE: Final = re.compile(r"\b(?:UTC|GMT)\s?([+-])\s?(\d{1,2})\b")
+_TZ_MIN_OFFSET: Final = 3
+_TZ_WINDOW: Final = 50
+
+
+def timezone_hint(description: str) -> str | None:
+    """A required working timezone far from Europe and Africa ("PST", "UTC-8"), if stated.
+
+    Only a hint for the AI: it never filters a job. Zones near Morocco and Europe are
+    not reported.
+    """
+    for match in _TZ_ABBREVIATION_RE.finditer(description):
+        window = description[max(0, match.start() - _TZ_WINDOW) : match.end() + _TZ_WINDOW]
+        if _TZ_CONTEXT_RE.search(window):
+            return match.group(1)
+    phrase = _TZ_PHRASE_RE.search(description)
+    if phrase is not None:
+        return f"US {phrase.group(1).title()}"
+    for offset in _TZ_OFFSET_RE.finditer(description):
+        if int(offset.group(2)) >= _TZ_MIN_OFFSET:
+            return f"UTC{offset.group(1)}{int(offset.group(2))}"
+    return None
 
 
 # --------------------------------------------------------------------------- #

@@ -32,6 +32,9 @@ Nothing scored 50 or higher among the new postings. Check again after the next r
 {% elif c.remote %}
 - Work mode: {{ c.remote }}
 {% endif %}
+{% if c.eligibility %}
+- Remote eligibility: {{ c.eligibility | md }}
+{% endif %}
 {% if c.salary %}
 - Salary: {{ c.salary | md }}
 {% endif %}

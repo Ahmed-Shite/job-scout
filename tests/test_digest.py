@@ -372,3 +372,77 @@ def test_source_names_are_readable_in_the_digest() -> None:
     assert source_label("weworkremotely") == "We Work Remotely"
     assert source_label("emploi_ma") == "Emploi.ma"
     assert source_label("some_new_board") == "Some New Board"
+
+
+class TestEligibilityChip:
+    """The "who can apply" chip comes from the same parser as the hard filter."""
+
+    def _profile(self, **extra: Any) -> Profile:
+        return Profile(name="sample", target_titles=["Data Engineer"], **extra)
+
+    @pytest.mark.parametrize(
+        ("location", "remote_from", "text", "kind"),
+        [
+            ("Worldwide", "MA", "Open worldwide", "open"),
+            ("EMEA", "MA", "Open to EMEA", "open"),
+            ("Africa, Europe", "MA", "Open to Africa, Europe", "open"),
+            ("USA Only", "MA", "Limited to United States", "limited"),
+            ("USA Only", None, "Limited to United States", "limited"),
+            ("EMEA", None, "Limited to EMEA", "limited"),
+            ("", "MA", "Region unclear", "unclear"),
+        ],
+    )
+    def test_chip_text_in_every_format(
+        self,
+        scored: Callable[..., ScoredJob],
+        stats: RunStats,
+        location: str,
+        remote_from: str | None,
+        text: str,
+        kind: str,
+    ) -> None:
+        entries = [scored(80, location=location, remote_type=RemoteType.REMOTE)]
+        profile = self._profile(remote_from=remote_from)
+        html, md = render_digest(entries, profile, stats)
+        email = render_email_html(entries, profile, stats)
+        assert f'<span class="chip elig-{kind}">{text}</span>' in html
+        assert f"- Remote eligibility: {text}" in md
+        assert f">{text}</span>" in email
+
+    def test_no_chip_for_onsite_and_hybrid_jobs(
+        self, scored: Callable[..., ScoredJob], stats: RunStats
+    ) -> None:
+        entries = [
+            scored(80, title="Onsite", remote_type=RemoteType.ONSITE),
+            scored(79, title="Hybrid", remote_type=RemoteType.HYBRID),
+        ]
+        profile = self._profile(remote_from="MA")
+        html, md = render_digest(entries, profile, stats)
+        email = render_email_html(entries, profile, stats)
+        for text in (html, md, email):
+            assert "Region unclear" not in text
+        assert "Remote eligibility" not in md
+        assert 'class="chip elig-' not in html
+
+    def test_description_restriction_shows_as_limited(
+        self, scored: Callable[..., ScoredJob], stats: RunStats
+    ) -> None:
+        entries = [
+            scored(
+                80,
+                location="Remote",
+                remote_type=RemoteType.REMOTE,
+                description="You must be based in the United States.",
+            )
+        ]
+        html, _ = render_digest(entries, self._profile(remote_from="MA"), stats)
+        assert "Limited to United States" in html
+
+    def test_chip_text_is_escaped(self, scored: Callable[..., ScoredJob], stats: RunStats) -> None:
+        entries = [scored(80, location="<script>alert(1)</script>", remote_type=RemoteType.REMOTE)]
+        profile = self._profile(remote_from="MA")
+        html, _ = render_digest(entries, profile, stats)
+        email = render_email_html(entries, profile, stats)
+        assert "<script>" not in html
+        assert "<script>" not in email
+        assert "Region unclear" in html

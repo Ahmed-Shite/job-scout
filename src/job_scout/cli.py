@@ -219,6 +219,8 @@ def init(
     typer.echo("Next steps:")
     typer.echo(f"  1. Paste your CV into {path / 'cv.md'}")
     typer.echo(f"  2. Edit {path / 'profile.yaml'} (titles, skills, places, limits)")
+    typer.echo("     Set 'countries' and 'remote_from' (the country you work from, e.g. MA):")
+    typer.echo("     remote jobs limited to other countries or regions are then dropped.")
     typer.echo(f"  3. Choose an AI in {path / '.env'} (the default 'mock' gives fake scores)")
     typer.echo(f"  4. Check the setup:  job-scout doctor --profile {name}")
     typer.echo(f"  5. Run it:           job-scout run --profile {name}")

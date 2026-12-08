@@ -593,6 +593,7 @@ class Profile(BaseModel):
     skills: SkillsConfig = Field(default_factory=SkillsConfig)
     locations: list[str] = Field(default_factory=list)  # cities/regions for onsite/hybrid
     countries: list[str] = Field(default_factory=list)  # ISO alpha-2, upper-case
+    remote_from: str | None = None  # ISO alpha-2 country you work from; None = feature off
     remote_types: list[RemoteType] = Field(
         default_factory=lambda: [RemoteType.REMOTE, RemoteType.HYBRID, RemoteType.ONSITE]
     )
@@ -615,6 +616,16 @@ class Profile(BaseModel):
             if len(code) != 2 or not code.isalpha():
                 raise ValueError(f"country must be an ISO 3166-1 alpha-2 code, got {code!r}")
         return out
+
+    @field_validator("remote_from")
+    @classmethod
+    def _remote_from_upper(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        code = value.strip().upper()
+        if len(code) != 2 or not code.isalpha():
+            raise ValueError(f"remote_from must be an ISO 3166-1 alpha-2 code, got {code!r}")
+        return code
 
     @field_validator("languages")
     @classmethod
@@ -651,6 +662,7 @@ PROFILE_HASH_FIELDS: Final = frozenset(
         "skills",
         "locations",
         "countries",
+        "remote_from",
         "remote_types",
         "languages",
         "contract_types",

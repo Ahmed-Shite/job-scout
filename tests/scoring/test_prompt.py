@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 
@@ -18,6 +19,7 @@ from job_scout.interfaces import (
     Seniority,
     SkillsConfig,
 )
+from job_scout.llm.mock_provider import MockProvider
 from job_scout.scoring.prompt import (
     MAX_CV_CHARS,
     MAX_JOB_CHARS,
@@ -39,7 +41,7 @@ def _section(prompt: str, tag: str) -> str:
 
 
 def test_prompt_version_is_a_string() -> None:
-    assert PROMPT_VERSION == "2"
+    assert PROMPT_VERSION == "3"
 
 
 def test_system_prompt_covers_the_contract() -> None:
@@ -242,3 +244,79 @@ def test_retry_prompt_truncates_long_output() -> None:
 
 def test_retry_prompt_with_empty_output() -> None:
     assert "(empty answer)" in build_retry_prompt("prompt", "   ", "no JSON")
+
+
+class TestRemoteFrom:
+    def _profile(self, **extra: object) -> Profile:
+        return Profile(target_titles=["Data Engineer"], skills=SkillsConfig(), **extra)  # type: ignore[arg-type]
+
+    def test_line_is_added_when_set(self, make_job: Callable[..., Job]) -> None:
+        prefs = _section(
+            build_user_prompt(make_job(), self._profile(remote_from="ma"), CV), "preferences"
+        )
+        assert "Works remotely from: Morocco (MA)" in prefs.splitlines()
+
+    def test_no_line_when_unset(self, make_job: Callable[..., Job]) -> None:
+        prefs = _section(build_user_prompt(make_job(), self._profile(), CV), "preferences")
+        assert "Works remotely from" not in prefs
+
+    def test_fixed_format_is_unchanged(self, make_job: Callable[..., Job]) -> None:
+        prompt = build_user_prompt(make_job(), self._profile(remote_from="MA"), CV)
+        lines = _section(prompt, "preferences").splitlines()
+        assert any(line.startswith("Must-have skills: ") for line in lines)
+        assert any(line.startswith("Nice-to-have skills: ") for line in lines)
+        positions = [prompt.index(f"<{t}>") for t in ("candidate_cv", "preferences", "job_posting")]
+        assert positions == sorted(positions)
+
+    def test_system_prompt_explains_the_dealbreaker(self) -> None:
+        for needle in (
+            "Works remotely from",
+            "30 or lower",
+            "not open to candidates in",
+            "Unclear remote eligibility",
+            "Required timezone far from",
+        ):
+            assert needle in SYSTEM_PROMPT, needle
+
+    def test_job_section_carries_the_detected_hints(self, make_job: Callable[..., Job]) -> None:
+        job = make_job(
+            location="USA Only",
+            remote_type=RemoteType.REMOTE,
+            description="Core hours are 9am-5pm PST.",
+        )
+        posting = _section(
+            build_user_prompt(job, self._profile(remote_from="MA"), CV), "job_posting"
+        )
+        assert "Remote eligibility (detected from the ad): limited to United States" in posting
+        assert "Required timezone (detected from the ad): PST" in posting
+
+    def test_worldwide_and_unknown_hints(self, make_job: Callable[..., Job]) -> None:
+        profile = self._profile(remote_from="MA")
+        wide = make_job(location="Worldwide", remote_type=RemoteType.REMOTE)
+        vague = make_job(location="", remote_type=RemoteType.REMOTE)
+        assert "detected from the ad): open worldwide" in build_user_prompt(wide, profile, CV)
+        assert "detected from the ad): not stated" in build_user_prompt(vague, profile, CV)
+
+    def test_no_hint_for_onsite_jobs_or_without_remote_from(
+        self, make_job: Callable[..., Job]
+    ) -> None:
+        onsite = make_job(remote_type=RemoteType.ONSITE)
+        assert "detected from the ad" not in build_user_prompt(
+            onsite, self._profile(remote_from="MA"), CV
+        )
+        remote = make_job(location="USA", remote_type=RemoteType.REMOTE)
+        assert "detected from the ad" not in build_user_prompt(remote, self._profile(), CV)
+
+    def test_mock_provider_still_parses_the_prompt(self, make_job: Callable[..., Job]) -> None:
+        profile = Profile(
+            target_titles=["Data Engineer"],
+            skills=SkillsConfig(must_have=["Python", "SQL"], nice_to_have=["Airflow"]),
+            remote_from="MA",
+        )
+        job = make_job(description="Python and SQL, fully remote.", remote_type=RemoteType.REMOTE)
+        reply = MockProvider().complete(
+            SYSTEM_PROMPT, build_user_prompt(job, profile, CV), json_mode=True
+        )
+        result = json.loads(reply.text)
+        assert result["matched_skills"] == ["Python", "SQL"]
+        assert result["missing_skills"] == []

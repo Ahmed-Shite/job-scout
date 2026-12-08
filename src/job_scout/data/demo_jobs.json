@@ -635,5 +635,101 @@
     "salary_max": 100000,
     "salary_currency": "USD",
     "salary_period": "year"
+  },
+  {
+    "seniority": "senior",
+    "contract_type": "full_time",
+    "language": "en",
+    "remote_type": "remote",
+    "tags": [
+      "python",
+      "postgresql",
+      "docker",
+      "rest"
+    ],
+    "salary_currency": "USD",
+    "salary_period": "year",
+    "title": "Senior Python Engineer (Remote, US only)",
+    "company": "Harborlight Labs",
+    "location": "Remote (US only)",
+    "country": "US",
+    "days_ago": 1,
+    "description": "Harborlight Labs builds billing tools for small clinics and is hiring a senior Python engineer.\n\nWhat you will do:\n- Build and run REST APIs in Python on PostgreSQL\n- Package services with Docker and ship them through CI\n- Review code and improve reliability\n\nWhat we are looking for:\n- 4+ years of professional Python experience\n- Solid SQL and PostgreSQL skills\n- Docker and REST API design\n\nWe hire in the United States only. Fully remote, generous equity.",
+    "url": "https://jobs.example.com/harborlight-labs/027",
+    "source_job_id": "demo-027",
+    "salary_min": 120000,
+    "salary_max": 150000
+  },
+  {
+    "seniority": "mid",
+    "contract_type": "full_time",
+    "language": "en",
+    "remote_type": "remote",
+    "tags": [
+      "python",
+      "postgresql",
+      "docker",
+      "rest"
+    ],
+    "salary_currency": "USD",
+    "salary_period": "year",
+    "title": "Backend Developer (Remote, Americas)",
+    "company": "Brightwater Analytics",
+    "location": "Remote (Americas)",
+    "country": "",
+    "days_ago": 2,
+    "description": "Brightwater Analytics turns warehouse data into dashboards for retailers. Our backend team works across North and South America.\n\nWhat you will do:\n- Build and run REST APIs in Python on PostgreSQL\n- Package services with Docker and ship them through CI\n- Review code and improve reliability\n\nWhat we are looking for:\n- 4+ years of professional Python experience\n- Solid SQL and PostgreSQL skills\n- Docker and REST API design\n\nFully remote inside the Americas, overlap with US Eastern hours.",
+    "url": "https://jobs.example.com/brightwater-analytics/028",
+    "source_job_id": "demo-028",
+    "salary_min": 90000,
+    "salary_max": 110000
+  },
+  {
+    "seniority": "senior",
+    "contract_type": "full_time",
+    "language": "en",
+    "remote_type": "remote",
+    "tags": [
+      "python",
+      "postgresql",
+      "docker",
+      "rest"
+    ],
+    "salary_currency": "EUR",
+    "salary_period": "year",
+    "title": "Python Engineer (Remote, EMEA)",
+    "company": "Cobalt Meridian",
+    "location": "Remote (EMEA)",
+    "country": "",
+    "days_ago": 3,
+    "description": "Cobalt Meridian runs a payments reconciliation platform for banks and is hiring across Europe, the Middle East and Africa.\n\nWhat you will do:\n- Build and run REST APIs in Python on PostgreSQL\n- Package services with Docker and ship them through CI\n- Review code and improve reliability\n\nWhat we are looking for:\n- 4+ years of professional Python experience\n- Solid SQL and PostgreSQL skills\n- Docker and REST API design\n\nFully remote for candidates living in EMEA, with a few hours of overlap with Central European time.",
+    "url": "https://jobs.example.com/cobalt-meridian/029",
+    "source_job_id": "demo-029",
+    "salary_min": 60000,
+    "salary_max": 80000
+  },
+  {
+    "seniority": "senior",
+    "contract_type": "full_time",
+    "language": "en",
+    "remote_type": "remote",
+    "tags": [
+      "python",
+      "postgresql",
+      "docker",
+      "rest"
+    ],
+    "salary_currency": "USD",
+    "salary_period": "year",
+    "title": "Platform Engineer (Python)",
+    "company": "Quillstone Software",
+    "location": "Remote",
+    "country": "",
+    "days_ago": 2,
+    "description": "Quillstone Software makes compliance software for logistics firms. Our platform team is fully remote.\n\nWhat you will do:\n- Build and run REST APIs in Python on PostgreSQL\n- Package services with Docker and ship them through CI\n- Review code and improve reliability\n\nWhat we are looking for:\n- 4+ years of professional Python experience\n- Solid SQL and PostgreSQL skills\n- Docker and REST API design\n\nPlease note: candidates must be based in the United States and authorized to work in the US. We cannot sponsor visas.",
+    "url": "https://jobs.example.com/quillstone-software/030",
+    "source_job_id": "demo-030",
+    "salary_min": 110000,
+    "salary_max": 140000
   }
 ]

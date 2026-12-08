@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
 from job_scout.interfaces import ContractType, FilteredOut, Job, Profile, RemoteType, utcnow
+from job_scout.normalize import is_remote_job, remote_regions
 
 logger = logging.getLogger(__name__)
 
@@ -56,9 +57,28 @@ def _remote_type(job: Job, profile: Profile, now: datetime) -> str | None:
 
 
 def _country(job: Job, profile: Profile, now: datetime) -> str | None:
+    if profile.remote_from is not None and is_remote_job(job):
+        return None  # remote jobs are judged by _remote_eligibility, not by one country
     if profile.countries and job.country is not None and job.country not in profile.countries:
         return f"country {job.country} not in profile"
     return None
+
+
+def _remote_eligibility(job: Job, profile: Profile, now: datetime) -> str | None:
+    """Drop a remote job whose ad limits it to places the person cannot work from.
+
+    Only active when ``profile.remote_from`` is set. The job stays when it is worldwide,
+    names ``remote_from`` (or a country in ``profile.countries``), or sits in a region that
+    contains one of them. Nothing known, or a country the region table cannot place, keeps it.
+    """
+    home = profile.remote_from
+    if home is None or not is_remote_job(job):
+        return None
+    eligibility = remote_regions(job.location, job.description)
+    verdicts = [eligibility.allows(code) for code in dict.fromkeys([home, *profile.countries])]
+    if any(verdict is not False for verdict in verdicts):
+        return None
+    return f"remote but limited to {eligibility.describe()}; you work from {home}"
 
 
 def _location(job: Job, profile: Profile, now: datetime) -> str | None:
@@ -103,6 +123,7 @@ _RULES: tuple[_Rule, ...] = (
     _too_old,
     _remote_type,
     _country,
+    _remote_eligibility,
     _location,
     _language,
     _contract,

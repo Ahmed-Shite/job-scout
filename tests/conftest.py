@@ -129,3 +129,17 @@ def example_loaded_profile(tmp_path: Path) -> LoadedProfile:
     from job_scout.profile_loader import load_profile
 
     return load_profile("_example", tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _plain_cli_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep CLI help output free of colour codes so assertions work in CI.
+
+    Rich switches colour on when it sees ``GITHUB_ACTIONS``, which splits
+    option names such as ``--all`` with escape sequences.
+    """
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.setenv("COLUMNS", "200")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.delenv("FORCE_COLOR", raising=False)

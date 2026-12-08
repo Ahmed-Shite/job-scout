@@ -1,21 +1,49 @@
-"""The only HTTP client sources may use (WP-S0)."""
+"""The only HTTP client sources may use (WP-S0).
+
+Polite by construction: honest user agent, per-host rate limit, retries with
+backoff, ``Retry-After`` support and robots.txt. No proxies, no evasion.
+"""
 
 from __future__ import annotations
 
+import logging
+import random
 import time
 from collections.abc import Callable, Mapping
+from email.utils import parsedate_to_datetime
 from types import TracebackType
 from typing import Any, Self
+from urllib.parse import urlsplit
+from urllib.robotparser import RobotFileParser
 
 import httpx
 
 from job_scout import __version__
+from job_scout.interfaces import SourceError
+
+logger = logging.getLogger(__name__)
 
 USER_AGENT: str = (
     f"job-scout/{__version__} "
     "(+https://github.com/job-scout/job-scout; personal job search, respects robots.txt)"
 )
 RETRY_STATUSES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+MAX_DELAY_S = 30.0
+
+
+def _retry_after_seconds(value: str | None) -> float | None:
+    """Parse a ``Retry-After`` header (seconds or HTTP date); None if absent/invalid."""
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    return max(0.0, when.timestamp() - time.time())
 
 
 class HttpClient:
@@ -34,7 +62,22 @@ class HttpClient:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         """Create the client; no network access."""
-        raise NotImplementedError
+        self._source = source
+        self._min_interval_s = min_interval_s
+        self._max_retries = max_retries
+        self._backoff_base_s = backoff_base_s
+        self._respect_robots = respect_robots
+        self._sleep = sleep
+        self._last_request: dict[str, float] = {}
+        self._robots: dict[str, RobotFileParser | None] = {}
+        self._client = httpx.Client(
+            timeout=timeout_s,
+            follow_redirects=True,
+            headers={"User-Agent": USER_AGENT},
+            transport=transport,
+        )
+
+    # -- public API ---------------------------------------------------------
 
     def get(
         self,
@@ -44,7 +87,15 @@ class HttpClient:
         headers: Mapping[str, str] | None = None,
     ) -> httpx.Response:
         """GET with rate limiting, robots.txt and retries; raises ``SourceError``."""
-        raise NotImplementedError
+        if self._respect_robots and not self.allowed_by_robots(url):
+            raise SourceError(self._source, f"blocked by robots.txt: {urlsplit(url).path or '/'}")
+        host = urlsplit(url).netloc
+        for attempt in range(self._max_retries + 1):
+            final = attempt == self._max_retries
+            response = self._attempt(url, host, params, headers, attempt, final)
+            if response is not None:
+                return response
+        raise SourceError(self._source, f"request to {host} failed")  # pragma: no cover
 
     def get_json(
         self,
@@ -54,7 +105,12 @@ class HttpClient:
         headers: Mapping[str, str] | None = None,
     ) -> Any:
         """GET and decode the JSON body."""
-        raise NotImplementedError
+        response = self.get(url, params=params, headers=headers)
+        try:
+            return response.json()
+        except ValueError as exc:
+            host = urlsplit(url).netloc
+            raise SourceError(self._source, f"invalid JSON from {host}") from exc
 
     def get_text(
         self,
@@ -64,19 +120,24 @@ class HttpClient:
         headers: Mapping[str, str] | None = None,
     ) -> str:
         """GET and return the text body."""
-        raise NotImplementedError
+        return self.get(url, params=params, headers=headers).text
 
     def allowed_by_robots(self, url: str) -> bool:
-        """Whether robots.txt allows fetching ``url``."""
-        raise NotImplementedError
+        """Whether robots.txt allows fetching ``url`` (allowed if it cannot be read)."""
+        parts = urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        if origin not in self._robots:
+            self._robots[origin] = self._load_robots(origin)
+        parser = self._robots[origin]
+        return True if parser is None else parser.can_fetch(USER_AGENT, url)
 
     def close(self) -> None:
         """Close the underlying client."""
-        raise NotImplementedError
+        self._client.close()
 
     def __enter__(self) -> Self:
         """Enter the context manager."""
-        raise NotImplementedError
+        return self
 
     def __exit__(
         self,
@@ -85,4 +146,80 @@ class HttpClient:
         tb: TracebackType | None,
     ) -> None:
         """Close the client."""
-        raise NotImplementedError
+        self.close()
+
+    # -- internals ----------------------------------------------------------
+
+    def _wait_for_slot(self, host: str) -> None:
+        """Sleep so that two requests to ``host`` are at least ``min_interval_s`` apart."""
+        last = self._last_request.get(host)
+        if last is not None:
+            wait = self._min_interval_s - (time.monotonic() - last)
+            if wait > 0:
+                self._sleep(wait)
+        self._last_request[host] = time.monotonic()
+
+    def _load_robots(self, origin: str) -> RobotFileParser | None:
+        """Fetch and parse robots.txt once; None means 'treat as allowed'."""
+        host = urlsplit(origin).netloc
+        self._wait_for_slot(host)
+        try:
+            response = self._client.get(f"{origin}/robots.txt")
+        except httpx.HTTPError as exc:
+            logger.debug("robots.txt unreachable host=%s error=%s", host, type(exc).__name__)
+            return None
+        if response.status_code >= 400:
+            return None
+        parser = RobotFileParser()
+        parser.parse(response.text.splitlines())
+        return parser
+
+    def _delay(self, attempt: int, response: httpx.Response | None) -> float:
+        """Backoff delay for the given attempt; ``Retry-After`` wins when present."""
+        if response is not None:
+            hinted = _retry_after_seconds(response.headers.get("Retry-After"))
+            if hinted is not None:
+                return min(hinted, MAX_DELAY_S)
+        delay = self._backoff_base_s * 2.0**attempt + random.uniform(0, 0.5)
+        return min(delay, MAX_DELAY_S)
+
+    def _attempt(
+        self,
+        url: str,
+        host: str,
+        params: Mapping[str, str | int] | None,
+        headers: Mapping[str, str] | None,
+        attempt: int,
+        final: bool,
+    ) -> httpx.Response | None:
+        """One request. Returns the response, or None to retry; raises on final failure."""
+        self._wait_for_slot(host)
+        try:
+            response = self._client.get(url, params=params, headers=headers)
+        except httpx.TransportError as exc:
+            if final:
+                msg = f"{type(exc).__name__} contacting {host} after {attempt + 1} attempts"
+                raise SourceError(self._source, msg) from exc
+            self._back_off(host, attempt, None, type(exc).__name__)
+            return None
+        except httpx.HTTPError as exc:
+            raise SourceError(self._source, f"{type(exc).__name__} for {host}") from exc
+        code = response.status_code
+        if code in RETRY_STATUSES:
+            if final:
+                msg = f"HTTP {code} from {host} after {attempt + 1} attempts"
+                raise SourceError(self._source, msg)
+            self._back_off(host, attempt, response, f"HTTP {code}")
+            return None
+        if code >= 400:
+            hint = "the site may block automated access" if code == 403 else None
+            raise SourceError(self._source, f"HTTP {code} from {host}", hint=hint)
+        return response
+
+    def _back_off(
+        self, host: str, attempt: int, response: httpx.Response | None, reason: str
+    ) -> None:
+        """Sleep before the next attempt."""
+        delay = self._delay(attempt, response)
+        logger.debug("retrying host=%s reason=%s delay_s=%.1f", host, reason, delay)
+        self._sleep(delay)

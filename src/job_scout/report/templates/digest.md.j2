@@ -33,7 +33,9 @@ Nothing scored 50 or higher among the new postings. Check again after the next r
 {% endif %}
 - Source: {{ c.source | md }}{% if c.posted %}, posted {{ c.posted }}{% endif %}
 
+{% if c.seniority %}
 - Seniority: {{ c.seniority }}
+{% endif %}
 {% if not c.url %}
 - Link (not clickable): {{ c.raw_url | md }}
 {% endif %}

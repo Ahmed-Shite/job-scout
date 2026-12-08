@@ -279,7 +279,7 @@ sections: `score = 35 + h % 61`. `json_mode=False` (tailor): a fixed Markdown
 draft with "Mock draft" headings. Token usage = `len(text) // 4` for prompt and
 completion; `cost_usd = 0.0`. Increments `calls`.
 
-**Digest (`report/`).** Jinja2 `Environment(autoescape=select_autoescape(["html"]))`,
+**Digest (`report/`).** Jinja2 `Environment(autoescape=True) for HTML (the `.j2` suffix defeats `select_autoescape`)`,
 templates loaded with `PackageLoader("job_scout.report", "templates")`. HTML is
 one file: inline CSS, no JavaScript, no external fonts/images, readable at
 360 px wide, links `rel="noopener noreferrer"`. Content: header (profile name,

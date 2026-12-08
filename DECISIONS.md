@@ -31,3 +31,4 @@ One line per decision: what was decided and why.
 - SMTP module is `notify/email_smtp.py`. Why: avoid shadowing the stdlib `email` package.
 - Scoring prompt wraps CV, preferences and job in tags and treats them as data; a dealbreaker caps the score at 30. Why: defence against prompt injection in job ads.
 - Default Gemini model is `gemini/gemini-2.5-flash`. Why: LiteLLM no longer prices 2.0-flash, which would disable cost tracking.
+- Added Jobicy, Himalayas and The Muse sources beyond the original list. Why: Rekrute, Emploi.ma and Welcome to the Jungle block automated clients, and we need enough working sources without evading protections.

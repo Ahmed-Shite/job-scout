@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import os
 
 from job_scout.interfaces import LLMResponse, TokenUsage
 
 logger = logging.getLogger(__name__)
 
+LITELLM_OFFLINE_ENV = "LITELLM_LOCAL_MODEL_COST_MAP"
 _FREE_PREFIXES = ("mock/", "ollama/", "ollama_chat/")
 
 
@@ -15,6 +17,7 @@ def estimate_cost_usd(model: str, usage: TokenUsage) -> float | None:
     """Estimated cost in USD, or None when the model price is unknown."""
     if model.startswith(_FREE_PREFIXES):
         return 0.0
+    os.environ.setdefault(LITELLM_OFFLINE_ENV, "True")  # no cost-map download at import time
     import litellm
 
     try:
@@ -32,13 +35,15 @@ def estimate_cost_usd(model: str, usage: TokenUsage) -> float | None:
 class UsageTracker:
     """Accumulates LLM calls, cache hits, tokens and cost for one run."""
 
-    calls: int
+    calls: int  # attempted calls: successful and failed
+    failed_calls: int
     cache_hits: int
     usage: TokenUsage
 
     def __init__(self) -> None:
         """Start with zero counters."""
         self.calls = 0
+        self.failed_calls = 0
         self.cache_hits = 0
         self.usage = TokenUsage()
         self._cost = 0.0
@@ -53,6 +58,11 @@ class UsageTracker:
         else:
             self._cost += response.cost_usd
 
+    def record_failure(self) -> None:
+        """Count one attempted AI call that failed (it still counts as a call)."""
+        self.calls += 1
+        self.failed_calls += 1
+
     def record_cache_hit(self) -> None:
         """Count one score served from the cache."""
         self.cache_hits += 1
@@ -66,8 +76,9 @@ class UsageTracker:
         """One-line human summary: calls, cache hits, tokens, cost."""
         cost = self.cost_usd
         cost_text = "cost unknown" if cost is None else f"cost ${cost:.4f}"
+        failed = f" ({self.failed_calls} failed)" if self.failed_calls else ""
         return (
-            f"AI usage ({model}): {self.calls} calls, {self.cache_hits} cache hits, "
+            f"AI usage ({model}): {self.calls} calls{failed}, {self.cache_hits} cache hits, "
             f"{self.usage.total_tokens} tokens "
             f"({self.usage.prompt_tokens} in / {self.usage.completion_tokens} out), {cost_text}"
         )

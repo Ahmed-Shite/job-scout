@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from datetime import datetime
 
 from job_scout.dedupe import FUZZY_TITLE_THRESHOLD, dedupe, dedupe_batch, drop_seen
 from job_scout.interfaces import Job, SeenOutcome
@@ -73,7 +74,7 @@ class _FakeStorage:
     def seen_job_ids(self, job_ids: Iterable[str]) -> set[str]:
         return self.ids & set(job_ids)
 
-    def seen_fuzzy_keys(self, keys: Iterable[str]) -> set[str]:
+    def seen_fuzzy_keys(self, keys: Iterable[str], since: datetime | None = None) -> set[str]:
         return self.keys & set(keys)
 
 

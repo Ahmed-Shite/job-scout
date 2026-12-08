@@ -8,8 +8,8 @@ from collections.abc import Sequence
 
 import httpx
 
-from job_scout.interfaces import NotifyError, ScoredJob, Settings, Tier
-from job_scout.report.digest import SHORT_ID_LEN, safe_url
+from job_scout.interfaces import NotifyError, ScoredJob, Settings
+from job_scout.report.digest import SHORT_ID_LEN, safe_url, select_entries
 
 logger = logging.getLogger("job_scout.notify.telegram")
 
@@ -18,21 +18,39 @@ API_ROOT = "https://api.telegram.org"
 TIMEOUT_S = 20.0
 
 
-def _format_entry(index: int, entry: ScoredJob) -> str:
+_MAX_URL_CHARS = 1000
+_SUMMARY_LIMITS: tuple[int | None, ...] = (None, 400, 200, 100, 0)
+
+
+def _render_entry(index: int, entry: ScoredJob, summary_limit: int | None, *, link: bool) -> str:
+    """One job block. Untrusted text is clipped BEFORE escaping, so entities stay whole."""
     job, result = entry.job, entry.result
     title = html.escape(_clip(job.title, 200), quote=False)
-    url = safe_url(job.url)
-    if url is not None and len(url) > 1000:
+    url = safe_url(job.url) if link else None
+    if url is not None and len(url) > _MAX_URL_CHARS:
         url = None
     heading = f'<a href="{html.escape(url, quote=True)}">{title}</a>' if url else title
     where = _clip(", ".join(p for p in (job.company, job.location) if p), 200)
+    summary = result.fit_summary
+    if summary_limit is not None:
+        summary = _clip(summary, summary_limit) if summary_limit else ""
     lines = [
         f"{index}. <b>{result.score}</b> {heading}",
         html.escape(where, quote=False),
-        html.escape(result.fit_summary, quote=False),
+        html.escape(summary, quote=False),
         f"id <code>{html.escape(job.job_id[:SHORT_ID_LEN])}</code>",
     ]
     return "\n".join(line for line in lines if line)
+
+
+def _format_entry(index: int, entry: ScoredJob) -> str:
+    """One job block that never exceeds ``MAX_MESSAGE_CHARS`` once escaped."""
+    for link in (True, False):
+        for limit in _SUMMARY_LIMITS:
+            block = _render_entry(index, entry, limit, link=link)
+            if len(block) <= MAX_MESSAGE_CHARS:
+                return block
+    return _render_entry(index, entry, 0, link=False)  # always short: title and place are clipped
 
 
 def _clip(text: str, limit: int) -> str:
@@ -44,11 +62,14 @@ def _chunk(blocks: Sequence[str], limit: int) -> list[str]:
     messages: list[str] = []
     current = ""
     for block in blocks:
+        if not block.strip():
+            continue
         joined = f"{current}\n\n{block}" if current else block
         if len(joined) <= limit:
             current = joined
         else:
-            messages.append(current)
+            if current:
+                messages.append(current)
             current = block
     if current:
         messages.append(current)
@@ -57,9 +78,7 @@ def _chunk(blocks: Sequence[str], limit: int) -> list[str]:
 
 def format_telegram_messages(entries: Sequence[ScoredJob], top_n: int) -> list[str]:
     """Format the top ``top_n`` jobs as HTML messages of at most 4000 characters."""
-    shown = sorted(
-        (e for e in entries if e.tier is not Tier.LOW), key=lambda e: e.result.score, reverse=True
-    )[:top_n]
+    shown = select_entries(entries, top_n)
     if not shown:
         return ["job-scout: no new matching jobs this run."]
     header = f"<b>job-scout: {len(shown)} new matches</b>"

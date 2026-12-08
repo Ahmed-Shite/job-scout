@@ -6,6 +6,9 @@ import re
 from collections.abc import Callable
 
 from job_scout.interfaces import (
+    TIER_GOOD_MIN,
+    TIER_STRETCH_MIN,
+    TIER_STRONG_MIN,
     ContractType,
     Job,
     Profile,
@@ -36,7 +39,7 @@ def _section(prompt: str, tag: str) -> str:
 
 
 def test_prompt_version_is_a_string() -> None:
-    assert PROMPT_VERSION == "1"
+    assert PROMPT_VERSION == "2"
 
 
 def test_system_prompt_covers_the_contract() -> None:
@@ -46,10 +49,10 @@ def test_system_prompt_covers_the_contract() -> None:
         "<candidate_cv>",
         "<preferences>",
         "<job_posting>",
-        "90-100",
-        "75-89",
-        "60-74",
-        "40-59",
+        f"{TIER_STRONG_MIN}-100",
+        f"{TIER_GOOD_MIN}-{TIER_STRONG_MIN - 1}",
+        f"{TIER_STRETCH_MIN}-{TIER_GOOD_MIN - 1}",
+        f"below {TIER_STRETCH_MIN}",
         "30 or lower",
         "exactly 2 sentences in English",
         "ONE JSON object and nothing else",

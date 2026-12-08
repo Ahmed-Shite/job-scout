@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 from job_scout.interfaces import (
@@ -13,7 +14,7 @@ from job_scout.interfaces import (
     Settings,
     TokenUsage,
 )
-from job_scout.llm.cost import estimate_cost_usd
+from job_scout.llm.cost import LITELLM_OFFLINE_ENV, estimate_cost_usd
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ class LiteLLMProvider:
 
     def complete(self, system: str, user: str, *, json_mode: bool = False) -> LLMResponse:
         """Complete a prompt; raises ``LLMError`` on failure."""
+        os.environ.setdefault(LITELLM_OFFLINE_ENV, "True")  # no cost-map download at import
         import litellm
 
         kwargs = self._request_kwargs(system, user, json_mode)
@@ -106,6 +108,7 @@ class LiteLLMProvider:
             return LLMError(
                 f"The AI provider {self.name!r} rejected the API key.",
                 hint=self._key_hint(),
+                fatal=True,
             )
         if isinstance(exc, exceptions.RateLimitError):
             return LLMError(
@@ -121,6 +124,7 @@ class LiteLLMProvider:
             return LLMError(
                 f"The AI model {self.model!r} was not found at provider {self.name!r}.",
                 hint="Check JOB_SCOUT_MODEL (for Ollama, run `ollama pull <model>`).",
+                fatal=True,
             )
         if isinstance(exc, exceptions.APIConnectionError | exceptions.ServiceUnavailableError):
             return LLMError(

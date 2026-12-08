@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
+from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 
-from job_scout.interfaces import Job, Storage
+from job_scout.interfaces import Job, Storage, utcnow
 
 logger = logging.getLogger(__name__)
 
 FUZZY_TITLE_THRESHOLD: float = 0.92
+#: Cross-run fuzzy matching only looks at jobs first seen this recently (URL ids: no limit).
+FUZZY_LOOKBACK_DAYS: int = 30
 
 
 def _collapse(jobs: Sequence[Job], key: Callable[[Job], str]) -> list[Job]:
@@ -24,6 +27,11 @@ def _collapse(jobs: Sequence[Job], key: Callable[[Job], str]) -> list[Job]:
     return list(kept.values())
 
 
+def _identity_key(job: Job) -> str:
+    """Fuzzy key, or the unique job id when the company is unknown (never merged)."""
+    return job.fuzzy_key() if job.has_fuzzy_identity() else job.job_id
+
+
 def _is_similar(title: str, others: Sequence[str]) -> bool:
     return any(SequenceMatcher(None, title, o).ratio() >= FUZZY_TITLE_THRESHOLD for o in others)
 
@@ -33,6 +41,9 @@ def _drop_similar_titles(jobs: Sequence[Job]) -> list[Job]:
     kept: list[Job] = []
     titles_by_place: dict[tuple[str, str], list[str]] = {}
     for job in jobs:
+        if not job.has_fuzzy_identity():
+            kept.append(job)
+            continue
         company, title, city = job.fuzzy_key().split("|")
         known = titles_by_place.setdefault((company, city), [])
         if _is_similar(title, known):
@@ -45,7 +56,7 @@ def _drop_similar_titles(jobs: Sequence[Job]) -> list[Job]:
 def dedupe_batch(jobs: Sequence[Job]) -> list[Job]:
     """Remove duplicates within one batch (by id, fuzzy key, then title similarity)."""
     by_id = _collapse(jobs, lambda j: j.job_id)
-    by_key = _collapse(by_id, lambda j: j.fuzzy_key())
+    by_key = _collapse(by_id, _identity_key)
     result = _drop_similar_titles(by_key)
     logger.debug(
         "dedupe batch in=%d by_id=%d by_key=%d out=%d",
@@ -57,13 +68,24 @@ def dedupe_batch(jobs: Sequence[Job]) -> list[Job]:
     return result
 
 
-def drop_seen(jobs: Sequence[Job], storage: Storage) -> list[Job]:
-    """Drop jobs already marked seen in ``storage`` (by id or fuzzy key)."""
+def drop_seen(jobs: Sequence[Job], storage: Storage, *, now: datetime | None = None) -> list[Job]:
+    """Drop jobs already marked seen in ``storage``.
+
+    By id without limit; by fuzzy key only against jobs first seen in the last
+    ``FUZZY_LOOKBACK_DAYS`` days, and never for jobs with an unknown company.
+    """
     if not jobs:
         return []
     seen_ids = storage.seen_job_ids(job.job_id for job in jobs)
-    seen_keys = storage.seen_fuzzy_keys(job.fuzzy_key() for job in jobs)
-    result = [j for j in jobs if j.job_id not in seen_ids and j.fuzzy_key() not in seen_keys]
+    since = (now or utcnow()) - timedelta(days=FUZZY_LOOKBACK_DAYS)
+    seen_keys = storage.seen_fuzzy_keys(
+        (job.fuzzy_key() for job in jobs if job.has_fuzzy_identity()), since
+    )
+    result = [
+        j
+        for j in jobs
+        if j.job_id not in seen_ids and not (j.has_fuzzy_identity() and j.fuzzy_key() in seen_keys)
+    ]
     logger.debug("dedupe drop_seen in=%d out=%d", len(jobs), len(result))
     return result
 

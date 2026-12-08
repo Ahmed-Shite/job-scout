@@ -27,7 +27,6 @@ from job_scout.interfaces import (
     Settings,
     Source,
     Storage,
-    Tier,
     utcnow,
 )
 from job_scout.llm import get_provider
@@ -36,7 +35,7 @@ from job_scout.llm.cost import UsageTracker
 from job_scout.llm.mock_provider import MockProvider
 from job_scout.logging_setup import register_settings_secrets, suppress_litellm_noise
 from job_scout.notify import send_notifications
-from job_scout.report import render_digest, write_digest
+from job_scout.report import render_digest, select_entries, write_digest
 from job_scout.scoring import Scorer
 from job_scout.sources import registry
 from job_scout.storage import SQLiteStorage
@@ -130,7 +129,9 @@ def _score(
         ctx.mark(scored.job, SeenOutcome.SCORED)
     stats = ctx.stats
     stats.scored = len(outcome.scored)
-    stats.scoring_failures = len(outcome.failed)
+    stats.scoring_failures = outcome.not_scored
+    stats.scoring_error = outcome.first_error
+    stats.llm_failures = ctx.tracker.failed_calls
     stats.cache_hits = ctx.tracker.cache_hits
     stats.llm_calls = ctx.tracker.calls
     stats.usage = ctx.tracker.usage
@@ -139,9 +140,7 @@ def _score(
 
 
 def _digest_entries(ctx: _Context, scored: list[ScoredJob]) -> list[ScoredJob]:
-    shown = [entry for entry in scored if entry.tier is not Tier.LOW]
-    shown.sort(key=lambda entry: entry.result.score, reverse=True)
-    return shown[: ctx.loaded.profile.results_per_digest]
+    return select_entries(scored, ctx.loaded.profile.results_per_digest)
 
 
 def _keep_latest_digest(ctx: _Context) -> bool:
@@ -159,6 +158,10 @@ def _keep_latest_digest(ctx: _Context) -> bool:
 
 def _write_digest(ctx: _Context, entries: list[ScoredJob]) -> tuple[str, str] | None:
     """Render and write the digest; returns ``(html, markdown)``, or None when kept as is."""
+    if ctx.stats.scoring_failures and not ctx.stats.scored:
+        # Scoring failed outright: an empty digest would claim "no matches". Keep what exists.
+        _keep_latest_digest(ctx)
+        return None
     if _keep_latest_digest(ctx):
         return None
     html, markdown = render_digest(entries, ctx.loaded.profile, ctx.stats)

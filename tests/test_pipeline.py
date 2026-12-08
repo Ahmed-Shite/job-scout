@@ -291,8 +291,8 @@ def test_scoring_failures_are_not_marked_seen_and_are_retried(
     bad = GarbageProvider()
     first = run_pipeline(loaded, Settings(), sources=demo, provider=bad)
     assert first.scored == 0
-    assert first.scoring_failures == first.preranked > 0
-    assert bad.calls == 2 * first.preranked  # one retry per job
+    assert first.scoring_failures == first.preranked > 0  # failed ones plus those left for later
+    assert bad.calls == 6  # three jobs, one retry each, then scoring stops
     second = run_pipeline(loaded, Settings(), sources=demo, provider=MockProvider())
     assert second.scored == first.preranked
     assert second.new_jobs == first.preranked

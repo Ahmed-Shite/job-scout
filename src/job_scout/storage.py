@@ -249,13 +249,16 @@ class SQLiteStorage:
         if conn.execute("SELECT 1 FROM jobs WHERE job_id = ?", (job_id,)).fetchone() is None:
             raise JobNotFoundError(f"No stored job with id {job_id}")
 
-    def _select_in(self, sql: str, values: Iterable[str]) -> set[str]:
-        """Run ``sql`` (with one ``{marks}`` slot) over ``values`` in chunks; collect column 0."""
+    def _select_in(self, sql: str, values: Iterable[str], extra: tuple[str, ...] = ()) -> set[str]:
+        """Run ``sql`` (one ``{marks}`` slot) over ``values`` in chunks; collect column 0.
+
+        ``extra`` parameters follow the chunk's values.
+        """
         unique = list(dict.fromkeys(values))
         found: set[str] = set()
         with self._tx() as conn:
             for chunk in _chunks(unique):
-                rows = conn.execute(sql.format(marks=_placeholders(len(chunk))), tuple(chunk))
+                rows = conn.execute(sql.format(marks=_placeholders(len(chunk))), (*chunk, *extra))
                 found.update(row[0] for row in rows)
         return found
 
@@ -299,13 +302,15 @@ class SQLiteStorage:
         """Return the subset of ``job_ids`` already marked seen."""
         return self._select_in("SELECT job_id FROM seen WHERE job_id IN ({marks})", job_ids)
 
-    def seen_fuzzy_keys(self, keys: Iterable[str]) -> set[str]:
-        """Return the subset of fuzzy keys belonging to seen jobs."""
-        return self._select_in(
+    def seen_fuzzy_keys(self, keys: Iterable[str], since: datetime | None = None) -> set[str]:
+        """Return the subset of fuzzy keys belonging to seen jobs (first seen after ``since``)."""
+        sql = (
             "SELECT DISTINCT j.fuzzy_key FROM jobs j JOIN seen s ON s.job_id = j.job_id "
-            "WHERE j.fuzzy_key IN ({marks})",
-            keys,
+            "WHERE j.fuzzy_key IN ({marks})"
         )
+        if since is None:
+            return self._select_in(sql, keys)
+        return self._select_in(sql + " AND j.first_seen_at >= ?", keys, (_iso(since),))
 
     def mark_seen(self, job_id: str, outcome: SeenOutcome, reason: str | None = None) -> None:
         """Mark a job as fully processed."""

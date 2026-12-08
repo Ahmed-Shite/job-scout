@@ -37,7 +37,7 @@ automated clients. Every source must be listed (disabled) in
 3. Dedupe: by URL id and by a fuzzy company/title/city key. Seen jobs are skipped.
    The fuzzy key is skipped for unknown or placeholder companies, and across runs it
    only matches jobs first seen in the last 30 days (URL-id matching has no limit).
-4. Hard filter: rules only, no AI. Missing data never removes a job. With `remote_from` set, remote jobs limited to places that exclude it are dropped (`normalize.remote_regions`, `regions.py`).
+4. Hard filter: rules only, no AI. Missing data never removes a job. With `remote_from` set, remote jobs limited to places that exclude it are dropped (`normalize.remote_regions`, `regions.py`). `strict_remote` also rejects jobs open only to a place in `countries`; otherwise the digest lists them last as "Needs relocation or local work rights".
 5. Pre-rank: weighted keyword overlap. Keeps the top K (default 40).
 6. AI score: cached, one retry on bad JSON, optional per-run budget. Scoring stops
    after a fatal AI error (rejected key, unknown model) or 3 errors in a row; jobs not
@@ -65,7 +65,7 @@ Stages never call each other.
 | `src/job_scout/scoring/` | Prompts, JSON parsing, scoring loop |
 | `src/job_scout/llm/` | Provider factory, LiteLLM, Claude CLI (`claude-cli`, no API key), mock, cache, cost |
 | `src/job_scout/storage.py` | SQLite storage for jobs, scores and status |
-| `src/job_scout/tailor*.py`, `cv_markdown.py` | Tailored CV folder (md, html, pdf), cover letter, notes, "nothing invented" guard |
+| `src/job_scout/tailor*.py`, `cv_markdown.py` | Tailored CV folder (md, html, `<First>-<Last>-CV.pdf`, titled with the candidate's name, never the employer), cover letter, notes, "nothing invented" guard |
 | `src/job_scout/apply/` | Apply assistant: `answers.yaml`, form planning (pure), `FormDriver` (no submit method), `browser.py` (the only Playwright import) |
 | `src/job_scout/report/` | Digest rendering (Jinja2 templates) |
 

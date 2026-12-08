@@ -53,6 +53,9 @@ def send_notifications(
             logger.warning("notify skipped channel=telegram reason=Telegram settings incomplete")
         else:
             top_n = profile.notify.telegram_top_n
-            if _attempt("telegram", lambda: send_telegram(settings, entries, top_n)):
+            if _attempt(
+                "telegram",
+                lambda: send_telegram(settings, entries, top_n, remote_from=profile.remote_from),
+            ):
                 delivered.append("telegram")
     return delivered

@@ -9,7 +9,7 @@ from collections.abc import Sequence
 import httpx
 
 from job_scout.interfaces import NotifyError, ScoredJob, Settings
-from job_scout.report.digest import SHORT_ID_LEN, safe_url, select_entries
+from job_scout.report.digest import SHORT_ID_LEN, needs_relocation, safe_url, select_entries
 
 logger = logging.getLogger("job_scout.notify.telegram")
 
@@ -22,7 +22,17 @@ _MAX_URL_CHARS = 1000
 _SUMMARY_LIMITS: tuple[int | None, ...] = (None, 400, 200, 100, 0)
 
 
-def _render_entry(index: int, entry: ScoredJob, summary_limit: int | None, *, link: bool) -> str:
+RELOCATION_LINE = "Needs relocation or local work rights"
+
+
+def _render_entry(
+    index: int,
+    entry: ScoredJob,
+    summary_limit: int | None,
+    *,
+    link: bool,
+    relocation: bool = False,
+) -> str:
     """One job block. Untrusted text is clipped BEFORE escaping, so entities stay whole."""
     job, result = entry.job, entry.result
     title = html.escape(_clip(job.title, 200), quote=False)
@@ -37,20 +47,23 @@ def _render_entry(index: int, entry: ScoredJob, summary_limit: int | None, *, li
     lines = [
         f"{index}. <b>{result.score}</b> {heading}",
         html.escape(where, quote=False),
+        f"<i>{RELOCATION_LINE}</i>" if relocation else "",
         html.escape(summary, quote=False),
         f"id <code>{html.escape(job.job_id[:SHORT_ID_LEN])}</code>",
     ]
     return "\n".join(line for line in lines if line)
 
 
-def _format_entry(index: int, entry: ScoredJob) -> str:
+def _format_entry(index: int, entry: ScoredJob, *, relocation: bool = False) -> str:
     """One job block that never exceeds ``MAX_MESSAGE_CHARS`` once escaped."""
     for link in (True, False):
         for limit in _SUMMARY_LIMITS:
-            block = _render_entry(index, entry, limit, link=link)
+            block = _render_entry(index, entry, limit, link=link, relocation=relocation)
             if len(block) <= MAX_MESSAGE_CHARS:
                 return block
-    return _render_entry(index, entry, 0, link=False)  # always short: title and place are clipped
+    return _render_entry(
+        index, entry, 0, link=False, relocation=relocation
+    )  # always short: title and place are clipped
 
 
 def _clip(text: str, limit: int) -> str:
@@ -76,13 +89,22 @@ def _chunk(blocks: Sequence[str], limit: int) -> list[str]:
     return messages
 
 
-def format_telegram_messages(entries: Sequence[ScoredJob], top_n: int) -> list[str]:
-    """Format the top ``top_n`` jobs as HTML messages of at most 4000 characters."""
-    shown = select_entries(entries, top_n)
+def format_telegram_messages(
+    entries: Sequence[ScoredJob], top_n: int, remote_from: str | None = None
+) -> list[str]:
+    """Format the top ``top_n`` jobs as HTML messages of at most 4000 characters.
+
+    With ``remote_from`` set, jobs that need relocation or local work rights come last and
+    carry a one-line note, like the digest.
+    """
+    shown = select_entries(entries, top_n, remote_from)
     if not shown:
         return ["job-scout: no new matching jobs this run."]
     header = f"<b>job-scout: {len(shown)} new matches</b>"
-    blocks = [header] + [_format_entry(i, e) for i, e in enumerate(shown, start=1)]
+    blocks = [header] + [
+        _format_entry(i, e, relocation=needs_relocation(e.job, remote_from))
+        for i, e in enumerate(shown, start=1)
+    ]
     return _chunk(blocks, MAX_MESSAGE_CHARS)
 
 
@@ -119,6 +141,7 @@ def send_telegram(
     entries: Sequence[ScoredJob],
     top_n: int,
     *,
+    remote_from: str | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> None:
     """Send the top jobs through the Bot API; raises ``NotifyError``."""
@@ -128,7 +151,7 @@ def send_telegram(
         )
     token = settings.telegram_bot_token.get_secret_value()
     url = f"{API_ROOT}/bot{token}/sendMessage"
-    messages = format_telegram_messages(entries, top_n)
+    messages = format_telegram_messages(entries, top_n, remote_from)
     with httpx.Client(transport=transport, timeout=TIMEOUT_S) as client:
         for text in messages:
             _post_message(client, url, settings.telegram_chat_id, text)

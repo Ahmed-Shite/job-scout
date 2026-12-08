@@ -356,8 +356,13 @@ scraping).
 **Tailor (`tailor.py`).** CLI resolves the job id, loads job + latest score and
 calls `tailor_package(...)`, which writes
 `reports/tailored/<job_id>-YYYYMMDD-HHMMSS/` with `cv.md`, `cv.html` (A4,
-self-contained, autoescaped), `cv.pdf`, `cover_letter.md`, `cover_letter.pdf`
-and `notes.md`. Two AI calls: the CV (rules: only facts from the CV, names and
+self-contained, autoescaped), `<First>-<Last>-CV.pdf`, `cover_letter.md`,
+`<First>-<Last>-Cover-Letter.pdf` and `notes.md`. The name is the CV's first `#`
+heading, ASCII-slugified (fallback `cv.pdf` / `cover_letter.pdf`). The HTML title, which
+Chromium copies into the PDF metadata, is `<Name> – CV` / `<Name> – Cover letter`, never
+the job or employer. Role lines ending in a parenthesised date range get right-aligned
+dates (text order stays role, then dates); contact lines are split into no-wrap items;
+e-mail addresses and http(s) URLs become quiet links; an entry and its bullets avoid page breaks. Two AI calls: the CV (rules: only facts from the CV, names and
 dates exactly, job vocabulary only where supported, language of the ad; CV and
 ad wrapped in neutralised tags) and the letter. `tailor_guard` then lists
 organisations, years, emails, phones and URLs that are not in the original CV
@@ -373,7 +378,7 @@ cached. Prints token usage and cost.
 `job-scout apply JOB_ID` reuses or creates the tailored folder, then
 `flow.run_apply`: `detect_system(url)` (Greenhouse, Lever, Ashby, Workable,
 generic), the `FormDriver` reads the form fields, the pure `fill.plan_application`
-maps each field to a value from `answers.yaml`, a file (`cv.pdf`, cover letter)
+maps each field to a value from `answers.yaml`, a file (the CV PDF, cover letter)
 or an AI draft (marked "AI draft - review"), or leaves it for the human with a
 reason. Legal and sensitive questions come only from `answers.yaml`. The
 session applies the plan, outlines fields (green filled, orange needs you), shows a
@@ -713,6 +718,7 @@ Empty lists mean "no restriction".
 | `countries` | list[ISO 3166-1 alpha-2] | `[]` | Allowed job countries; first one is the default search country |
 | `remote_types` | list[`remote`\|`hybrid`\|`onsite`] | all three | Allowed work modes |
 | `remote_from` | ISO 3166-1 alpha-2 \| null | `null` (feature off) | Country you work from. Drops remote jobs limited to places that exclude it (rule 5b) and is told to the AI |
+| `strict_remote` | bool | `false` | With `remote_from`: a remote job must be open to `remote_from` itself. Without it, a job open only to a place in `countries` (relocation or local work rights) is kept and shown in the digest group "Needs relocation or local work rights". Rules only: not in the AI prompt or the profile hash |
 | `languages` | list[ISO 639-1] | `[]` | Languages the person can work in (posting language filter) |
 | `contract_types` | list[`full_time`\|`part_time`\|`contract`\|`freelance`\|`internship`\|`temporary`\|`apprenticeship`] | `[]` | Allowed contracts |
 | `min_salary` | `{amount: float>0, currency: "EUR", period: year\|month\|day\|hour}` \| null | `null` | Only applied when the job states salary in the same currency and period |
@@ -777,8 +783,8 @@ profiles/<name>/
     digest-YYYYMMDD-HHMMSS.html / .md
     latest.html / latest.md
     dry-run/            # dry-run digests, same names
-    tailored/<job_id>-YYYYMMDD-HHMMSS/   # cv.md cv.html cv.pdf cover_letter.md
-                                         # cover_letter.pdf notes.md application_plan.md
+    tailored/<job_id>-YYYYMMDD-HHMMSS/   # cv.md cv.html <First>-<Last>-CV.pdf cover_letter.md
+                                         # <First>-<Last>-Cover-Letter.pdf notes.md application_plan.md
     cron.log            # written by scripts/run_daily.*
 ```
 

@@ -26,14 +26,18 @@ Nothing scored 50 or higher among the new postings. Check again after the next r
 
 
 - Company: {{ c.company | md }}
-{% if c.location %}
+{% if c.eligibility %}
+- Remote eligibility: {{ c.eligibility | md }}
+{% endif %}
+{% if c.eligibility %}
+{% if c.place %}
+- Location: {{ c.place | md }}
+{% endif %}
+{% elif c.location %}
 - Location: {{ c.location | md }}{% if c.remote %} ({{ c.remote }}){% endif %}
 
 {% elif c.remote %}
 - Work mode: {{ c.remote }}
-{% endif %}
-{% if c.eligibility %}
-- Remote eligibility: {{ c.eligibility | md }}
 {% endif %}
 {% if c.salary %}
 - Salary: {{ c.salary | md }}
@@ -47,6 +51,10 @@ Nothing scored 50 or higher among the new postings. Check again after the next r
 - Link (not clickable): {{ c.raw_url | md }}
 {% endif %}
 
+{% if c.relocation_note %}
+**{{ c.relocation_note | md }}**
+
+{% endif %}
 {{ c.summary | md }}
 {% if c.matched %}
 
@@ -64,6 +72,6 @@ Red flags:
 {% endfor %}
 {% endif %}
 
-Id `{{ c.short_id }}`. Shortlist: `{{ c.mark_cmd }}`. Draft: `{{ c.tailor_cmd }}`
+Shortlist: `{{ c.mark_cmd }}`. Draft: `{{ c.tailor_cmd }}`
 {% endfor %}
 {% endfor %}

@@ -29,6 +29,7 @@ MUTATIONS: dict[str, Any] = {
     "locations": ["Lyon"],
     "countries": ["DE"],
     "remote_from": "MA",
+    "strict_remote": True,
     "remote_types": [RemoteType.REMOTE],
     "languages": ["de"],
     "contract_types": [ContractType.FREELANCE],

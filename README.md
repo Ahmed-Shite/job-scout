@@ -109,19 +109,19 @@ Every card names its source, which some job boards require.
 ```markdown
 # Job digest for \_example
 
-2026-12-08 19:12 UTC | fetched 26 | new 26 | scored 14 | shown 12
+2026-12-08 19:12 UTC | fetched 31 | new 31 | scored 16 | shown 14
 
-Not shown: 2 scored below 50.
+Not shown: 15 filtered out by your rules, 2 scored below 50.
 
-AI model mock/deterministic, 29,958 tokens, cost $0.00
+AI model mock/deterministic, 38,702 tokens, cost $0.00
 
 > AI assessment, verify before applying. Scores are a guide, not a verdict.
 
-## Strong matches (2)
+## Strong matches (6)
 
 Score 80 and above. Worth applying to soon.
 
-### 92 - [Senior Backend Engineer (Python)](https://jobs.example.com/lumenfield-systems/001)
+### 90 - [Senior Backend Engineer (Python)](https://jobs.example.com/lumenfield-systems/001)
 
 - Company: Lumenfield Systems
 - Location: Paris, France (Hybrid)
@@ -132,12 +132,12 @@ This is a mock score based on keyword overlap between your skills and the postin
 
 Matched skills: Python, PostgreSQL, Docker, REST APIs, FastAPI, AWS
 
-Id `94c43b8a`. Shortlist: `job-scout mark 94c43b8a shortlisted --profile _example`. Draft: `job-scout tailor 94c43b8a --profile _example`
+Shortlist: `job-scout mark 94c43b8a shortlisted --profile _example`. Draft: `job-scout tailor 94c43b8a --profile _example`
 
-### 87 - [Backend Developer (Node.js)](https://jobs.example.com/pinecone-parcel/013)
+### 84 - [Backend Developer (Node.js)](https://jobs.example.com/pinecone-parcel/013)
 
 - Company: Pinecone Parcel
-- Location: Remote (Worldwide) (Remote)
+- Remote eligibility: Open worldwide
 - Salary: USD 55,000 - 75,000 / year
 - Via Demo, posted 2026-12-06
 
@@ -145,9 +145,9 @@ This is a mock score based on keyword overlap between your skills and the postin
 
 Matched skills: Python, PostgreSQL, Docker, REST APIs, AWS
 
-Id `adac2d48`. Shortlist: `job-scout mark adac2d48 shortlisted --profile _example`. Draft: `job-scout tailor adac2d48 --profile _example`
+Shortlist: `job-scout mark adac2d48 shortlisted --profile _example`. Draft: `job-scout tailor adac2d48 --profile _example`
 
-## Good matches (7)
+## Good matches (4)
 
 Score 65 to 79. Solid fit with some gaps.
 
@@ -169,6 +169,12 @@ country you work from (ISO code, for example `MA` for Morocco) and job-scout:
   or a far-away required timezone;
 - shows a small chip on each remote card: "Open worldwide", "Open to EMEA",
   "Limited to United States" or "Region unclear".
+
+A job limited to a region that excludes your country but includes another country in
+`countries` (for example "Europe only" for someone in Morocco who also accepts France) is
+kept, but the digest does not call it a match: it adds "Not open to remote work from
+Morocco: Europe only" and lists it last under "Needs relocation or local work rights".
+Set `strict_remote: true` to drop those jobs instead.
 
 Missing information never removes a job. Leave `remote_from` out to switch this off.
 `job-scout doctor` warns when you want remote jobs but have not set it.
@@ -208,8 +214,9 @@ unseen and are tried again on the next run.
   use facts that are in your CV: no new employers, titles, dates, degrees,
   skills, numbers or languages. It writes in the language of the job ad
   (English or French).
-- `cv.html` and `cv.pdf`: a clean A4 layout, one or two pages.
-- `cover_letter.md` and `cover_letter.pdf`.
+- `cv.html` and `<First>-<Last>-CV.pdf`: a clean A4 layout, one or two pages. The
+  document title is your name, never the employer.
+- `cover_letter.md` and `<First>-<Last>-Cover-Letter.pdf`.
 - `notes.md`: what was emphasised, which job requirements your CV does not
   cover, a list "Check: not found in your CV" and a "verify before sending"
   checklist.
@@ -239,7 +246,7 @@ What happens:
    links to the employer's form, it follows that one external "Apply" link).
 3. The assistant reads the form, prints its plan (field, value, what it leaves
    to you), types the answers, selects options, ticks nothing legal and
-   uploads `cv.pdf` and the cover letter. Filled fields get a green outline,
+   uploads the CV PDF and the cover letter. Filled fields get a green outline,
    fields that need you get an orange one.
 4. It stops. You review everything, solve any CAPTCHA, press the form's final
    button yourself, then close the window or press Enter in the terminal.

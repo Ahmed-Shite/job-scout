@@ -146,10 +146,16 @@ def test_hidden_jobs_are_explained(
 ) -> None:
     profile = sample_profile.model_copy(update={"results_per_digest": 2})
     entries = [scored(90), scored(80), scored(70), scored(30), scored(20)]
+    stats = stats.model_copy(update={"new_jobs": 12, "filtered_out": 4, "preranked": 5})
     html, md = render_digest(entries, profile, stats)
-    note = "Not shown: 2 scored below 50, 1 more cut by the cap of 2 per digest."
+    note = (
+        "Not shown: 4 filtered out by your rules, 3 cut by the pre-rank limit, "
+        "2 scored below 50, 1 more cut by the cap of 2 per digest."
+    )
     assert note in html and note in md
-    assert "Not shown" not in render_digest([scored(90)], sample_profile, stats)[0]
+    assert note in render_email_html(entries, profile, stats)
+    quiet = stats.model_copy(update={"new_jobs": 5, "filtered_out": 0, "preranked": 5})
+    assert "Not shown" not in render_digest([scored(90)], sample_profile, quiet)[0]
 
 
 def test_profile_heading_source_label_and_score_markup(
@@ -159,9 +165,11 @@ def test_profile_heading_source_label_and_score_markup(
     assert f"Job digest for {sample_profile.name}" in html
     assert md.startswith("# Job digest for ")
     assert "via Remotive" in html and "Via Remotive" in md
-    assert '<span aria-hidden="true">92</span>' in html
-    assert '<span class="sr-only">Score 92 out of 100</span>' in html
-    assert "user-select: all" in html and "<code>job-scout mark" in html
+    assert '<div class="score" aria-hidden="true">92</div>' in html
+    assert '</a><span class="sr-only">, score 92 out of 100</span></h3>' in html
+    assert html.count("score 92 out of 100") == 1
+    assert "user-select: all" in html and '<code tabindex="0">job-scout mark' in html
+    assert "<p>Shortlist it:</p>" in html and "Id `" not in md
 
 
 def test_email_variant_has_no_css_variables_and_inline_tier_colours(

@@ -70,12 +70,15 @@ def _remote_eligibility(job: Job, profile: Profile, now: datetime) -> str | None
     Only active when ``profile.remote_from`` is set. The job stays when it is worldwide,
     names ``remote_from`` (or a country in ``profile.countries``), or sits in a region that
     contains one of them. Nothing known, or a country the region table cannot place, keeps it.
+    With ``profile.strict_remote`` only ``remote_from`` counts, so a job open only to a place
+    in ``countries`` (relocation or local work rights) is dropped too.
     """
     home = profile.remote_from
     if home is None or not is_remote_job(job):
         return None
     eligibility = remote_regions(job.location, job.description)
-    verdicts = [eligibility.allows(code) for code in dict.fromkeys([home, *profile.countries])]
+    places = [home] if profile.strict_remote else [home, *profile.countries]
+    verdicts = [eligibility.allows(code) for code in dict.fromkeys(places)]
     if any(verdict is not False for verdict in verdicts):
         return None
     return f"remote but limited to {eligibility.describe()}; you work from {home}"

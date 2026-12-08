@@ -12,6 +12,8 @@ MUST_PREFIX = "Must-have skills: "
 NICE_PREFIX = "Nice-to-have skills: "
 _EMPTY_MARKERS = {"", "none", "n/a", "-", "(none)"}
 _MAX_LISTED = 20
+# Phrases in a posting that the mock turns into a red flag, so the offline demo shows one.
+_RED_FLAG_HINTS = {"on-call rotation": "Includes an on-call rotation: check the hours and the pay"}
 
 _FIT_SUMMARY = (
     "This is a mock score based on keyword overlap between your skills and the posting. "
@@ -108,15 +110,18 @@ def _skill_payload(preferences: str, posting: str, digest: int) -> dict[str, obj
     base = 30 + 50 * _ratio(len(must_found), len(must)) + 15 * _ratio(len(nice_found), len(nice))
     score = min(100, round(base) + digest % 6)
     missing = [s for s in must if s not in must_found]
-    return _payload(score, must_found + nice_found, missing)
+    flags = [text for hint, text in _RED_FLAG_HINTS.items() if hint in posting.casefold()]
+    return _payload(score, must_found + nice_found, missing, flags)
 
 
-def _payload(score: int, matched: list[str], missing: list[str]) -> dict[str, object]:
+def _payload(
+    score: int, matched: list[str], missing: list[str], red_flags: list[str] | None = None
+) -> dict[str, object]:
     return {
         "score": score,
         "fit_summary": _FIT_SUMMARY,
         "matched_skills": matched[:_MAX_LISTED],
         "missing_skills": missing[:_MAX_LISTED],
-        "red_flags": [],
+        "red_flags": red_flags or [],
         "seniority_match": "unclear",
     }

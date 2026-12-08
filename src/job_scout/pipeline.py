@@ -140,7 +140,8 @@ def _score(
 
 
 def _digest_entries(ctx: _Context, scored: list[ScoredJob]) -> list[ScoredJob]:
-    return select_entries(scored, ctx.loaded.profile.results_per_digest)
+    profile = ctx.loaded.profile
+    return select_entries(scored, profile.results_per_digest, profile.remote_from)
 
 
 def _keep_latest_digest(ctx: _Context) -> bool:

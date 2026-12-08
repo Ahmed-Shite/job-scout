@@ -29,7 +29,7 @@ from job_scout.interfaces import (
     SeniorityMatch,
     Tier,
 )
-from job_scout.normalize import RemoteEligibility, remote_regions
+from job_scout.normalize import RemoteEligibility, place_label, remote_regions
 
 logger = logging.getLogger("job_scout.report.digest")
 
@@ -45,6 +45,12 @@ _TIER_BLURBS: dict[Tier, str] = {
     Tier.GOOD: "Score 65 to 79. Solid fit with some gaps.",
     Tier.STRETCH: "Score 50 to 64. Possible, but check the gaps first.",
 }
+RELOCATION_KEY = "relocation"
+RELOCATION_LABEL = "Needs relocation or local work rights"
+RELOCATION_BLURB = "Remote, but open only to people who can work from the place named on each card."
+_BRACKET = re.compile(r"\s*[(\[]([^()\[\]]*)[)\]]")
+_REMOTE_WORD = re.compile(r"(?<!\w)remote(?!\w)", re.IGNORECASE)
+_EDGE_PUNCT = " \t,;:/-\u2013\u2014|\u00b7"
 _SOURCE_LABELS: dict[str, str] = {
     "remoteok": "RemoteOK",
     "weworkremotely": "We Work Remotely",
@@ -100,6 +106,8 @@ class CardView:
     tailor_cmd: str
     eligibility: str = ""  # "Open worldwide", "Open to EMEA", "Region unclear"; "" if not remote
     eligibility_kind: str = ""  # "open", "limited" or "unclear" (a CSS class); "" if not remote
+    place: str = ""  # location to show; for remote jobs with a chip, without what the chip says
+    relocation_note: str = ""  # set only for a job that needs relocation or local work rights
 
 
 @dataclass(frozen=True)
@@ -170,26 +178,67 @@ def source_label(name: str) -> str:
     return _SOURCE_LABELS.get(name) or name.replace("_", " ").title()
 
 
+def _eligibility(job: Job, remote_from: str | None) -> tuple[str, str, str]:
+    """``(chip text, kind, region text)`` for a remote job; empty strings for others."""
+    if job.remote_type is not RemoteType.REMOTE:
+        return "", "", ""
+    found: RemoteEligibility = remote_regions(job.location, job.description)
+    if found.explicit_worldwide:
+        return "Open worldwide", "open", ""
+    if not found.restricted:  # includes a bare "Remote": it does not say who may apply
+        return "Region unclear", "unclear", ""
+    region = found.describe()
+    if remote_from is not None and found.allows(remote_from) is not False:
+        return f"Open to {region}", "open", region
+    return f"Limited to {region}", "limited", region
+
+
 def eligibility_chip(job: Job, remote_from: str | None) -> tuple[str, str]:
     """Short "who can apply" text and its kind for a remote job; ``("", "")`` for others.
 
     Built from the same parser as the hard filter (``normalize.remote_regions``).
     """
-    if job.remote_type is not RemoteType.REMOTE:
-        return "", ""
-    found: RemoteEligibility = remote_regions(job.location, job.description)
-    if found.explicit_worldwide:
-        return "Open worldwide", "open"
-    if not found.restricted:  # includes a bare "Remote": it does not say who may apply
-        return "Region unclear", "unclear"
-    if remote_from is not None and found.allows(remote_from) is not False:
-        return f"Open to {found.describe()}", "open"
-    return f"Limited to {found.describe()}", "limited"
+    chip, kind, _ = _eligibility(job, remote_from)
+    return chip, kind
+
+
+def needs_relocation(job: Job, remote_from: str | None) -> bool:
+    """True for a remote job limited to places that exclude ``remote_from``.
+
+    Such a job passes the hard filter only because one of the profile's ``countries``
+    is inside the region, so it would need relocation or local work rights.
+    """
+    return remote_from is not None and _eligibility(job, remote_from)[1] == "limited"
+
+
+def _display_place(job: Job, chip: str) -> str:
+    """The location to print. With an eligibility chip the chip already says who may apply,
+    so a bracketed region ("Remote (Europe)") and a bare "Remote" are dropped; a real
+    place such as "Paris, France" stays."""
+    where = job.location.strip()
+    if not chip:
+        return where
+
+    def keep(match: re.Match[str]) -> str:
+        inner = remote_regions(match.group(1), "")
+        return "" if inner.restricted or inner.explicit_worldwide else match.group(0)
+
+    stripped = _REMOTE_WORD.sub("", _BRACKET.sub(keep, where))
+    return stripped.strip(_EDGE_PUNCT).strip()
+
+
+def _relocation_note(job: Job, remote_from: str | None, region: str) -> str:
+    if remote_from is None or not needs_relocation(job, remote_from):
+        return ""
+    return (
+        f"Not open to remote work from {place_label(remote_from)}: {region} only. "
+        "Only relevant if you can work from there."
+    )
 
 
 def _card(entry: ScoredJob, profile_name: str, remote_from: str | None = None) -> CardView:
     job, result = entry.job, entry.result
-    eligibility, eligibility_kind = eligibility_chip(job, remote_from)
+    eligibility, eligibility_kind, region = _eligibility(job, remote_from)
     short_id = job.job_id[:SHORT_ID_LEN]
     profile_opt = f" --profile {profile_name}" if profile_name else ""
     return CardView(
@@ -215,13 +264,23 @@ def _card(entry: ScoredJob, profile_name: str, remote_from: str | None = None) -
         tailor_cmd=f"job-scout tailor {short_id}{profile_opt}",
         eligibility=eligibility,
         eligibility_kind=eligibility_kind,
+        place=_display_place(job, eligibility),
+        relocation_note=_relocation_note(job, remote_from, region),
     )
 
 
-def select_entries(entries: Sequence[ScoredJob], limit: int) -> list[ScoredJob]:
-    """Drop LOW-tier entries, sort by score (high first, stable) and cap at ``limit``."""
+def select_entries(
+    entries: Sequence[ScoredJob], limit: int, remote_from: str | None = None
+) -> list[ScoredJob]:
+    """Drop LOW-tier entries, sort by score (high first, stable) and cap at ``limit``.
+
+    With ``remote_from`` set, jobs that need relocation or local work rights (see
+    ``needs_relocation``) come after all the others, each group sorted by score, so they
+    never push a normal match out of a small digest.
+    """
     shown = [e for e in entries if e.tier is not Tier.LOW]
     shown.sort(key=lambda e: e.result.score, reverse=True)
+    shown.sort(key=lambda e: needs_relocation(e.job, remote_from))  # stable: score order stays
     return shown[:limit]
 
 
@@ -230,10 +289,16 @@ def build_sections(
 ) -> list[SectionView]:
     """Group already-selected entries by tier, skipping empty tiers."""
     sections: list[SectionView] = []
+    cards = [(e.tier, _card(e, profile_name, remote_from)) for e in entries]
     for tier in _TIER_ORDER:
-        cards = [_card(e, profile_name, remote_from) for e in entries if e.tier is tier]
-        if cards:
-            sections.append(SectionView(tier.value, _TIER_LABELS[tier], _TIER_BLURBS[tier], cards))
+        tier_cards = [c for t, c in cards if t is tier and not c.relocation_note]
+        if tier_cards:
+            sections.append(
+                SectionView(tier.value, _TIER_LABELS[tier], _TIER_BLURBS[tier], tier_cards)
+            )
+    moved = sorted((c for _, c in cards if c.relocation_note), key=lambda c: -c.score)
+    if moved:
+        sections.append(SectionView(RELOCATION_KEY, RELOCATION_LABEL, RELOCATION_BLURB, moved))
     return sections
 
 
@@ -250,11 +315,21 @@ def _cost_line(stats: RunStats) -> str:
     return f"AI model {stats.model}, {tokens:,} tokens, cost {_format_cost(stats.cost_usd, tokens)}"
 
 
-def hidden_note(entries: Sequence[ScoredJob], limit: int) -> str:
-    """Say why some scored jobs are not in the digest; empty when all of them are shown."""
+def hidden_note(entries: Sequence[ScoredJob], limit: int, stats: RunStats | None = None) -> str:
+    """Say why new jobs are not in the digest; empty when all of them are shown.
+
+    With ``stats`` the note also accounts for jobs removed before scoring: the hard filter
+    and the pre-rank cut. Only the non-zero parts are listed.
+    """
     below = sum(1 for e in entries if e.tier is Tier.LOW)
     over_cap = max(0, len(entries) - below - limit)
     parts: list[str] = []
+    if stats is not None:
+        if stats.filtered_out:
+            parts.append(f"{stats.filtered_out} filtered out by your rules")
+        prerank_cut = stats.new_jobs - stats.filtered_out - stats.preranked
+        if prerank_cut > 0:
+            parts.append(f"{prerank_cut} cut by the pre-rank limit")
     if below:
         parts.append(f"{below} scored below {TIER_STRETCH_MIN}")
     if over_cap:
@@ -278,7 +353,7 @@ def _make_env(*, html: bool) -> Environment:
 
 
 def _context(entries: Sequence[ScoredJob], profile: Profile, stats: RunStats) -> dict[str, object]:
-    shown = select_entries(entries, profile.results_per_digest)
+    shown = select_entries(entries, profile.results_per_digest, profile.remote_from)
     return {
         "profile_name": profile.name or "profile",
         "run_date": stats.started_at.strftime("%Y-%m-%d %H:%M UTC"),
@@ -286,7 +361,7 @@ def _context(entries: Sequence[ScoredJob], profile: Profile, stats: RunStats) ->
         "cost_line": _cost_line(stats),
         "sections": build_sections(shown, profile.name, profile.remote_from),
         "shown": len(shown),
-        "hidden_note": hidden_note(entries, profile.results_per_digest),
+        "hidden_note": hidden_note(entries, profile.results_per_digest, stats),
     }
 
 

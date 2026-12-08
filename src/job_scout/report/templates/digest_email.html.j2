@@ -5,7 +5,7 @@
 {% set line = "#e0dcd0" %}
 {% set chip = "#efece3" %}
 {% set link = "#14424f" %}
-{% set tiers = {"strong": "#14602f", "good": "#1d4f8c", "stretch": "#85540a"} %}
+{% set tiers = {"strong": "#14602f", "good": "#1d4f8c", "stretch": "#85540a", "relocation": "#5b5951"} %}
 {% set serif = "Georgia, 'Times New Roman', serif" %}
 {% set sans = "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" %}
 <!DOCTYPE html>
@@ -54,17 +54,18 @@
       </tr>
     </table>
     <p style="margin:8px 0 0;font-size:14px;color:{{ muted }};">
-      {%- if c.location %}<span style="display:inline-block;margin-right:14px;">{{ c.location }}</span>{% endif %}
-      {%- if c.remote %}<span style="display:inline-block;margin-right:14px;">{{ c.remote }}</span>{% endif %}
       {%- if c.eligibility %}<span style="display:inline-block;margin:2px 14px 2px 0;padding:1px 10px;border-radius:999px;font-size:13px;
         {%- if c.eligibility_kind == 'limited' %}background:#fbeceb;border:1px solid #9a1b1b;color:#9a1b1b;
         {%- elif c.eligibility_kind == 'unclear' %}border:1px dashed {{ muted }};color:{{ muted }};
         {%- else %}background:{{ chip }};border:1px solid {{ line }};color:{{ ink }};{% endif %}">{{ c.eligibility }}</span>{% endif %}
+      {%- if c.place %}<span style="display:inline-block;margin-right:14px;">{{ c.place }}</span>{% endif %}
+      {%- if not c.eligibility and c.remote %}<span style="display:inline-block;margin-right:14px;">{{ c.remote }}</span>{% endif %}
       {%- if c.salary %}<span style="display:inline-block;margin-right:14px;">{{ c.salary }}</span>{% endif %}
       <span style="display:inline-block;margin-right:14px;">via {{ c.source }}</span>
       {%- if c.posted %}<span style="display:inline-block;margin-right:14px;">Posted {{ c.posted }}</span>{% endif %}
       {%- if c.seniority %}<span style="display:inline-block;margin-right:14px;">{{ c.seniority }}</span>{% endif %}
     </p>
+    {% if c.relocation_note %}<p style="margin:8px 0 0;padding:6px 10px;border-left:3px solid #9a1b1b;background:#fbeceb;color:#9a1b1b;font-size:14px;">{{ c.relocation_note }}</p>{% endif %}
     {% if not c.url %}<p style="margin:4px 0 0;font-size:14px;color:{{ muted }};">Link not shown (unsupported address): {{ c.raw_url }}</p>{% endif %}
     <p style="margin:12px 0 0;color:{{ ink }};">{{ c.summary }}</p>
     {% if c.matched %}
@@ -80,7 +81,7 @@
     <ul style="margin:0;padding:8px 12px 8px 28px;background:#fbeceb;color:#9a1b1b;border-radius:4px;font-size:14px;">{% for f in c.red_flags %}<li>{{ f }}</li>{% endfor %}</ul>
     {% endif %}
     <div style="margin-top:14px;padding-top:10px;border-top:1px solid {{ line }};font-size:13px;color:{{ muted }};">
-      <p style="margin:0;">Id {{ c.short_id }}. Shortlist it (copy the command):</p>
+      <p style="margin:0;">Shortlist it:</p>
       <p style="margin:6px 0 0;padding:6px 10px;background:{{ chip }};border-radius:4px;color:{{ ink }};font-family:Menlo, Consolas, 'Courier New', monospace;font-size:13px;line-height:1.5;word-wrap:break-word;">{{ c.mark_head }}{% if c.mark_opt %} <span style="white-space:nowrap;">{{ c.mark_opt }}</span>{% endif %}</p>
     </div>
   </div>

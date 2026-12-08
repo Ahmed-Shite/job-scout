@@ -106,3 +106,13 @@ def test_get_provider_selects_implementation() -> None:
     assert isinstance(provider, LiteLLMProvider)
     assert provider.name == "ollama"
     assert provider.model == "ollama/llama3.1"
+
+
+def test_on_call_posting_gets_a_red_flag() -> None:
+    user = (
+        "<preferences>\nMust-have skills: Python\nNice-to-have skills: none\n</preferences>\n"
+        "<candidate_cv>cv</candidate_cv>\n"
+        "<job_posting>Python role with a weekly on-call rotation.</job_posting>"
+    )
+    result = json.loads(MockProvider().complete("s", user, json_mode=True).text)
+    assert result["red_flags"] and "on-call" in result["red_flags"][0]

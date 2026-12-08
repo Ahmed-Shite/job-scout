@@ -731,5 +731,29 @@
     "source_job_id": "demo-030",
     "salary_min": 110000,
     "salary_max": 140000
+  },
+  {
+    "seniority": "mid",
+    "contract_type": "full_time",
+    "language": "en",
+    "remote_type": "remote",
+    "tags": [
+      "python",
+      "postgresql",
+      "docker",
+      "rest"
+    ],
+    "salary_currency": "EUR",
+    "salary_period": "year",
+    "title": "Backend Engineer, Internal Tools",
+    "company": "Tern Logistics",
+    "location": "Remote",
+    "country": "",
+    "days_ago": 3,
+    "description": "Tern Logistics moves parcels between small shops and regional depots. Our small platform team is fully remote.\n\nWhat you will do:\n- Build and run REST APIs in Python on PostgreSQL\n- Package services with Docker and ship them through CI\n- Take part in a weekly on-call rotation for the dispatch service\n\nWhat we are looking for:\n- 3+ years of professional Python experience\n- Solid SQL and PostgreSQL skills\n- Docker and REST API design",
+    "url": "https://jobs.example.com/tern-logistics/031",
+    "source_job_id": "demo-031",
+    "salary_min": 52000,
+    "salary_max": 66000
   }
 ]

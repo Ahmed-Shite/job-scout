@@ -34,7 +34,7 @@ def test_source_contract() -> None:
 
 def test_bundled_data_is_complete_and_unique(jobs: list[Job]) -> None:
     raw = demo._load_payload()
-    assert 20 <= len(raw) <= 30
+    assert 20 <= len(raw) <= 35
     assert len(jobs) == len(raw)  # nothing skipped as malformed
     assert len({j.job_id for j in jobs}) == len(jobs)
     assert all(j.url.startswith("https://jobs.example.com/") for j in jobs)

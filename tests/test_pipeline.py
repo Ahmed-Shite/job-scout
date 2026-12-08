@@ -30,6 +30,7 @@ from job_scout.interfaces import (
 from job_scout.llm.cache import ScoreCache
 from job_scout.llm.mock_provider import MockProvider
 from job_scout.pipeline import run_pipeline, run_pipeline_detailed
+from job_scout.report import needs_relocation
 from job_scout.sources.registry import discover_sources
 from job_scout.storage import SQLiteStorage
 
@@ -99,8 +100,15 @@ def test_first_run_scores_stores_and_writes_a_ranked_digest(
     assert stats.sources[0].name == "demo"
     assert "AI usage" in result.usage_line
 
-    scores = [e.result.score for e in result.entries]
-    assert scores == sorted(scores, reverse=True)
+    # Highest score first; jobs that need relocation or local work rights come after the rest.
+    remote_from = loaded.profile.remote_from
+    relocation = [needs_relocation(e.job, remote_from) for e in result.entries]
+    assert relocation == sorted(relocation)
+    for group in (False, True):
+        scores = [
+            e.result.score for e, r in zip(result.entries, relocation, strict=True) if r is group
+        ]
+        assert scores == sorted(scores, reverse=True)
     assert all(e.tier is not Tier.LOW for e in result.entries)
     assert len(result.entries) <= loaded.profile.results_per_digest
 

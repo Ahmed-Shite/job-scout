@@ -608,6 +608,9 @@ class Profile(BaseModel):
     locations: list[str] = Field(default_factory=list)  # cities/regions for onsite/hybrid
     countries: list[str] = Field(default_factory=list)  # ISO alpha-2, upper-case
     remote_from: str | None = None  # ISO alpha-2 country you work from; None = feature off
+    # True: a remote job must be open to remote_from itself; being open to one of `countries`
+    # (relocation or local work rights) is not enough. Rules only: the AI never sees it.
+    strict_remote: bool = False
     remote_types: list[RemoteType] = Field(
         default_factory=lambda: [RemoteType.REMOTE, RemoteType.HYBRID, RemoteType.ONSITE]
     )

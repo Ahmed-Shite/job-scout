@@ -56,7 +56,7 @@ from job_scout.profile_loader import (
     resolve_profiles_root,
     validate_profile_name,
 )
-from job_scout.report import latest_digest
+from job_scout.report import latest_digest, needs_relocation
 from job_scout.sources.registry import check_health, discover_sources, is_enabled
 from job_scout.storage import SQLiteStorage
 from job_scout.tailor import TailoredFiles, TailoredPackage, find_existing_package, tailor_package
@@ -269,7 +269,9 @@ def _digest_lines(stats: RunStats) -> list[str]:
     return []
 
 
-def _print_run_summary(result: PipelineResult, profile_name: str) -> None:
+def _print_run_summary(
+    result: PipelineResult, profile_name: str, remote_from: str | None = None
+) -> None:
     stats = result.stats
     mode = " (dry run: nothing saved, fake AI scores)" if stats.dry_run else ""
     typer.echo(f"Run finished for profile '{profile_name}'{mode}")
@@ -289,7 +291,7 @@ def _print_run_summary(result: PipelineResult, profile_name: str) -> None:
     for line in notes:
         typer.echo(line, err=_all_scoring_failed(stats))
     if not stats.digest_unchanged and stats.digest_html and not _all_scoring_failed(stats):
-        _print_top(result.entries)
+        _print_top(result.entries, remote_from)
         typer.echo(f"Digest: {stats.digest_html}")
         typer.echo(f"        {stats.digest_md}")
     typer.echo(result.usage_line)
@@ -298,7 +300,7 @@ def _print_run_summary(result: PipelineResult, profile_name: str) -> None:
         typer.echo(f"Failed sources: {', '.join(failed)} (run `job-scout sources` to check)")
 
 
-def _print_top(entries: Sequence[ScoredJob]) -> None:
+def _print_top(entries: Sequence[ScoredJob], remote_from: str | None = None) -> None:
     if not entries:
         typer.echo("  No new matching jobs this run.")
         return
@@ -306,7 +308,12 @@ def _print_top(entries: Sequence[ScoredJob]) -> None:
     for entry in entries[:_TOP_RESULTS]:
         job = entry.job
         title = _fit(f"{job.title} at {job.company}", 60)
-        typer.echo(f"  {entry.result.score:>3}  {job.job_id[:8]}  {title}")
+        mark = (
+            "  (needs relocation or local work rights)"
+            if needs_relocation(job, remote_from)
+            else ""
+        )
+        typer.echo(f"  {entry.result.score:>3}  {job.job_id[:8]}  {title}{mark}")
 
 
 @app.command()
@@ -331,7 +338,7 @@ def run(
     result = run_pipeline_detailed(
         loaded, settings, dry_run=dry_run, source_names=_flatten(sources), limit=limit
     )
-    _print_run_summary(result, profile)
+    _print_run_summary(result, profile, loaded.profile.remote_from)
     if _all_scoring_failed(result.stats) or _all_sources_failed(result.stats):
         raise typer.Exit(1)
 

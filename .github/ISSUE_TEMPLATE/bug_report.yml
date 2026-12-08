@@ -1,0 +1,68 @@
+name: Bug report
+description: Something in job-scout crashes, gives a wrong result or behaves unexpectedly.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. **Never paste your CV, your `.env` file, API keys or
+        anything from your `profiles/` folder.** Replace personal details with placeholders.
+  - type: input
+    id: version
+    attributes:
+      label: job-scout version
+      description: Output of `uv run job-scout --version`
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: command
+    attributes:
+      label: Which command were you running?
+      options:
+        - init
+        - run
+        - report
+        - list
+        - mark
+        - tailor
+        - sources
+        - doctor
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `uv run job-scout run --profile _example`
+        2. ...
+  - type: textarea
+    id: output
+    attributes:
+      label: Output or error message
+      description: Paste the output with any keys or personal data removed. Run again with `-v` for more detail.
+      render: shell
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and Python version
+      placeholder: "macOS 15, Python 3.12"
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed my CV, API keys, email addresses and other personal data from this report.
+          required: true
+        - label: I searched the existing issues and found no duplicate.
+          required: true

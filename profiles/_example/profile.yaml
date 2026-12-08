@@ -1,0 +1,152 @@
+# ---------------------------------------------------------------------------
+# Example profile for job-scout. Everything here is fictional.
+#
+# This file is validated by the Profile model (ARCHITECTURE.md section 6.1).
+# Unknown keys are errors, so a typo is caught early.
+# Empty lists mean "no restriction". The profile name is the folder name,
+# so it is not written in this file.
+#
+# This example runs fully offline: the demo source is on, the live job boards
+# are off. In your own profile, switch the live sources on (see `sources:`).
+# ---------------------------------------------------------------------------
+
+# Job titles to search for. Pre-ranking matches job titles against these.
+target_titles:
+  - Backend Engineer
+  - Python Developer
+  - Data Engineer
+
+# Levels you accept: intern, junior, mid, senior, lead, principal.
+# Used by the AI for its judgement and by pre-ranking. Never a hard filter.
+seniority:
+  - mid
+  - senior
+
+# Years of professional experience. The AI is told this number.
+years_experience: 5
+
+skills:
+  # Weight 0.45 in pre-ranking. Missing ones are listed in the digest.
+  must_have:
+    - Python
+    - PostgreSQL
+    - Docker
+    - REST APIs
+  # Weight 0.15 in pre-ranking. Extras that help but are not required.
+  nice_to_have:
+    - FastAPI
+    - AWS
+    - React
+    - Redis
+
+# Cities or regions that work for onsite and hybrid jobs.
+# Matched as a case-insensitive part of the job's location.
+locations:
+  - Casablanca
+  - Rabat
+  - Paris
+
+# Countries the jobs may be in (ISO 3166-1 alpha-2, upper case).
+# The first one is the default search country for sources.
+countries:
+  - MA
+  - FR
+
+# Work modes you accept: remote, hybrid, onsite.
+# Jobs marked as "unknown" are never removed for this reason.
+remote_types:
+  - remote
+  - hybrid
+  - onsite
+
+# Languages you can work in (ISO 639-1). A job detected in another language is removed.
+languages:
+  - en
+  - fr
+  - ar
+
+# Contract types you accept: full_time, part_time, contract, freelance,
+# internship, temporary, apprenticeship. Empty means any.
+contract_types:
+  - full_time
+  - contract
+
+# Minimum salary. Only checked when a job states a salary in the same
+# currency and period (here: EUR per year). Otherwise the job is kept.
+min_salary:
+  amount: 35000
+  currency: EUR
+  period: year    # one of: year, month, day, hour
+
+exclude:
+  # Case-insensitive part of the company name. Matching jobs are removed.
+  companies:
+    - Example Staffing Agency
+  # Whole word in the job title or description. Matching jobs are removed.
+  keywords:
+    - unpaid
+    - security clearance
+
+# Free text. The AI checks each job against these. A hit caps the score at 30.
+dealbreakers:
+  - Requires more than 8 years of experience
+  - Unpaid internship or unpaid trial period
+  - Requires working on site in a country other than Morocco or France
+
+# Jobs posted longer ago than this many days are removed (1-365).
+max_job_age_days: 14
+
+# How many jobs (after the free filters) are sent to the AI each run (1-500).
+prerank_top_k: 40
+
+# Maximum number of jobs shown in one digest (1-200).
+results_per_digest: 20
+
+# Per-source settings. Every source has the same five keys.
+# Sources not listed here use their default (see `job-scout sources`).
+sources:
+  # The offline demo source: fictional jobs bundled with job-scout.
+  # It is the reason this example runs with no network and no API key.
+  demo:
+    enabled: true            # true = use it, even though it is off by default
+    search_terms:            # searches to run for this source; empty = use target_titles
+      - Python Developer
+    country: MA              # search country for this source; null = first of countries
+    location: Casablanca     # free-text location for sites with a location box; null = none
+    max_results: 50          # cap per run for this source (1-1000)
+    options: {}              # source-specific knobs, see ARCHITECTURE.md section 4.5
+
+  # Live sources are off here so the example stays offline.
+  # In your own profile, set the ones you want to `enabled: true`.
+  jobspy:                    # LinkedIn, Indeed, Google Jobs. Needs: uv sync --extra jobspy
+    enabled: false
+    search_terms:
+      - Backend Engineer
+    country: MA
+    location: Casablanca
+    max_results: 50
+    options:
+      sites:
+        - indeed
+        - linkedin
+        - google
+  remotive:
+    enabled: false
+  remoteok:
+    enabled: false
+  weworkremotely:
+    enabled: false
+  arbeitnow:
+    enabled: false
+  wttj:
+    enabled: false
+  rekrute:
+    enabled: false
+  emploi_ma:
+    enabled: false
+
+# Where the digest goes besides your reports folder.
+notify:
+  email: false             # send the digest by email (needs SMTP_* keys in .env)
+  telegram: false          # send the top jobs to Telegram (needs TELEGRAM_* keys in .env)
+  telegram_top_n: 10       # how many jobs go into the Telegram message (1-50)

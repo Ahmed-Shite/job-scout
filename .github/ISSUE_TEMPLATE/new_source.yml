@@ -1,0 +1,67 @@
+name: New job source
+description: Suggest a job site or API that job-scout should read.
+title: "[source] "
+labels: ["new-source"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sources must be **public**: no login, no cookies, no CAPTCHA solving, no proxies.
+        Please do not paste personal data or a full web page. A short sample is enough.
+  - type: input
+    id: site
+    attributes:
+      label: Site or API name
+      placeholder: "Example Board"
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: Public URL of the job listings
+      placeholder: "https://example.com/jobs"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: How does the site share its jobs?
+      options:
+        - Public JSON API
+        - RSS or Atom feed
+        - HTML job search page
+        - Other (describe below)
+    validations:
+      required: true
+  - type: input
+    id: terms
+    attributes:
+      label: Link to the site's terms of use or robots.txt rules
+      description: job-scout does not read terms for you. Please check them.
+  - type: dropdown
+    id: region
+    attributes:
+      label: Which jobs does it cover?
+      options:
+        - Worldwide or remote
+        - France or EU
+        - Morocco
+        - Other country (say which below)
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Short sample response (optional)
+      description: A few items from the API or feed, with personal data removed. Do not paste a full web page.
+      render: json
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Checks
+      options:
+        - label: The jobs are visible without logging in.
+          required: true
+        - label: The site does not require CAPTCHA solving, proxies or other workarounds.
+          required: true
+        - label: I am willing to write the source following CONTRIBUTING.md (optional help is fine too).

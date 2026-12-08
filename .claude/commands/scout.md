@@ -1,0 +1,25 @@
+Run job-scout for the profile named "$ARGUMENTS" and summarise the top results.
+
+1. If `$ARGUMENTS` is empty, ask the user which profile to run. Use the folder
+   names under `profiles/` as options, not the file contents. Stop until they answer.
+2. Run the pipeline: `uv run job-scout run --profile $ARGUMENTS`.
+   If it fails, show only the `Error:` and `Hint:` lines. Do not print `.env`,
+   `cv.md` or any key. If the error says a key is missing, tell the user which
+   variable to set in `profiles/$ARGUMENTS/.env` and stop.
+3. Read the digest as Markdown, without opening the browser:
+   `uv run job-scout report --profile $ARGUMENTS --markdown --no-open`.
+   This command is the only place that reads the user's profile data. Do not
+   open `cv.md`, `profile.yaml`, `.env` or the databases.
+4. Summarise the top results from the Strong and Good sections (up to 5 jobs).
+   For each job give:
+   - title, company, location
+   - score and tier
+   - one line on why it fits
+   - the main red flag, if any
+   - the 8-character ID
+5. Close with two lines:
+   - AI scores are estimates. Check each job before you apply.
+   - job-scout never applies for you. To track a job, use
+     `uv run job-scout mark <ID> shortlisted --profile $ARGUMENTS`.
+
+Do not commit anything under `profiles/`.

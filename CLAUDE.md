@@ -20,7 +20,7 @@ each match. It never applies to jobs. A human always decides.
 - `KNOWN_LIMITATIONS.md`: sources flagged off and why.
 
 Source status today: working by default are Remotive, RemoteOK, We Work Remotely,
-Arbeitnow, Jobicy and Himalayas. `jobspy` (third-party scraper for Indeed, LinkedIn and Glassdoor) is an optional
+Arbeitnow, Jobicy and Himalayas (Remotive is not health-checked live, to save its tiny request allowance). `jobspy` (third-party scraper for Indeed, LinkedIn and Glassdoor) is an optional
 extra, off by default, and the one documented exception to the polite-access rule:
 it does its own HTTP and ignores `robots.txt` (see KNOWN_LIMITATIONS.md). Welcome to the
 Jungle, Rekrute, Emploi.ma and The Muse are switched off because the sites block
@@ -34,9 +34,14 @@ automated clients. Every source must be listed (disabled) in
 1. Fetch: sources run in parallel. One failing source never stops the run.
 2. Normalize: fill in language, remote type, country, contract and seniority.
 3. Dedupe: by URL id and by a fuzzy company/title/city key. Seen jobs are skipped.
+   The fuzzy key is skipped for unknown or placeholder companies, and across runs it
+   only matches jobs first seen in the last 30 days (URL-id matching has no limit).
 4. Hard filter: rules only, no AI. Missing data never removes a job.
 5. Pre-rank: weighted keyword overlap. Keeps the top K (default 40).
-6. AI score: cached, one retry on bad JSON, optional per-run budget.
+6. AI score: cached, one retry on bad JSON, optional per-run budget. Scoring stops
+   after a fatal AI error (rejected key, unknown model) or 3 errors in a row; jobs not
+   attempted stay unseen and are retried next run. `run` exits 1 if every scoring
+   attempt or every source failed.
 7. Digest: HTML and Markdown in `reports/`. Notifications are off by default.
    A run that scores no new jobs leaves `latest.*` untouched.
 

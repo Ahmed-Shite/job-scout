@@ -169,8 +169,11 @@ profile. Global options go before the command, for example
 
 Job IDs show as 8 characters. You can type any unique start of at least 4 characters.
 
-`job-scout run` exits with a non-zero code when every AI call fails or every
-source fails, so a cron job or script can tell that nothing useful happened.
+`job-scout run` exits with code 1 when every scoring attempt failed or every
+source failed, so a cron job or script can tell that nothing useful happened.
+If the AI provider rejects your key or the model does not exist, scoring stops
+at once (it also stops after 3 AI errors in a row). The jobs not scored stay
+unseen and are tried again on the next run.
 
 ## Supported job sources
 
@@ -182,7 +185,7 @@ box. The digest shows each job's source name, as Remotive's terms require.
 
 | Source name | Where it reads from | Notes |
 |---|---|---|
-| `remotive` | Remotive public job API | Remote jobs. Remotive asks for at most about 4 requests a day, so each run makes exactly one request and filters locally |
+| `remotive` | Remotive public job API | Remote jobs. Remotive asks for at most about 4 requests a day, so each run makes exactly one request and filters locally. `job-scout sources` does not check it live for the same reason |
 | `remoteok` | RemoteOK public API | Remote jobs |
 | `weworkremotely` | We Work Remotely public RSS feed | Remote jobs |
 | `arbeitnow` | Arbeitnow public job board API | Europe and remote |
@@ -277,8 +280,10 @@ Cloud providers bill you directly. Set `JOB_SCOUT_MAX_COST_USD` to stop a run
 at a spending limit.
 
 **Is scraping allowed? Is it polite?**
-job-scout reads public job pages and public APIs only. It checks `robots.txt`,
-waits between requests, and identifies itself honestly. It does not log in,
+job-scout reads public job pages and public APIs only. It checks `robots.txt`
+(also on redirects; if a site's `robots.txt` cannot be read because of a server
+error or a network failure, the site is skipped for that run), waits between
+requests, and identifies itself honestly. It does not log in,
 solve CAPTCHAs, use proxies or disguise itself. Each site has its own terms of
 use, and job-scout does not read them for you. Check them before you turn a
 source on.

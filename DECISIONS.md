@@ -33,3 +33,7 @@ One line per decision: what was decided and why.
 - Scoring prompt wraps CV, preferences and job in tags and treats them as data; a dealbreaker caps the score at 30. Why: defence against prompt injection in job ads.
 - Default Gemini model is `gemini/gemini-2.5-flash`. Why: LiteLLM no longer prices 2.0-flash, which would disable cost tracking.
 - Added Jobicy, Himalayas and The Muse sources beyond the original list. Why: Rekrute, Emploi.ma and Welcome to the Jungle block automated clients, and we need enough working sources without evading protections.
+- Scoring stops early after a fatal AI error (rejected key, unknown model) or 3 AI errors in a row. Why: a bad key must not burn 40 slow calls, and it must fail loudly for cron.
+- `run` exits 1 when every AI call failed or every source failed. Why: cron and scripts must be able to see that nothing useful happened.
+- A robots.txt that cannot be read (5xx or network error) means the site is disallowed for that run; 4xx means allowed. Why: that is what RFC 9309 says.
+- `tenacity` is a direct dependency. Why: LiteLLM needs it for retries with real providers.

@@ -92,11 +92,11 @@ the public names with exact signatures. Anything not listed is private
 | `llm/cost.py` | Token and cost accounting | `estimate_cost_usd(model: str, usage: TokenUsage) -> float \| None`; `class UsageTracker`: `record(self, response: LLMResponse) -> None`, `record_cache_hit(self) -> None`, attributes `calls: int`, `cache_hits: int`, `usage: TokenUsage`, property `cost_usd -> float \| None`, `summary_line(self, model: str) -> str` | WP2 |
 | `llm/cache.py` | Persistent AI score cache | `class ScoreCache`: `__init__(self, db_path: Path \| str) -> None`; `get(self, key: CacheKey) -> ScoreResult \| None`; `put(self, key: CacheKey, result: ScoreResult, usage: TokenUsage) -> None`; `close(self) -> None`; `__enter__`/`__exit__` | WP2 |
 | `scoring/__init__.py` | Re-exports | `Scorer`, `ScoringOutcome`, `PROMPT_VERSION`, `parse_score_response` | WP3 |
-| `scoring/prompt.py` | Scoring prompts | `PROMPT_VERSION: str = "1"`; `MAX_CV_CHARS: int = 12_000`; `MAX_JOB_CHARS: int = 6_000`; `SYSTEM_PROMPT: str`; `build_user_prompt(job: Job, profile: Profile, cv_text: str) -> str`; `build_retry_prompt(user_prompt: str, bad_output: str, error: str) -> str` | WP3 |
+| `scoring/prompt.py` | Scoring prompts | `PROMPT_VERSION: str = "2"`; `MAX_CV_CHARS: int = 12_000`; `MAX_JOB_CHARS: int = 6_000`; `SYSTEM_PROMPT: str`; `build_user_prompt(job: Job, profile: Profile, cv_text: str) -> str`; `build_retry_prompt(user_prompt: str, bad_output: str, error: str) -> str` | WP3 |
 | `scoring/schema.py` | JSON schema + parser | `SCORE_JSON_SCHEMA: dict[str, Any]`; `extract_json(text: str) -> str`; `parse_score_response(text: str) -> ScoreResult` (raises `ScoreParseError`) | WP3 |
 | `scoring/scorer.py` | Scoring loop: cache, LLM, one retry, budget | `@dataclass class ScoringOutcome` (`scored: list[ScoredJob]`, `failed: list[tuple[Job, str]]`, `budget_exhausted: bool`); `class Scorer`: `__init__(self, provider: LLMProvider, loaded: LoadedProfile, *, cache: ScoreCache \| None = None, tracker: UsageTracker \| None = None, max_cost_usd: float \| None = None) -> None`; `score_job(self, ranked: PrerankedJob) -> ScoredJob` (raises `LLMError` / `ScoreParseError`); `score_many(self, ranked: Sequence[PrerankedJob]) -> ScoringOutcome` (never raises for per-job errors) | WP3 |
 | `sources/__init__.py` | Docstring only. Must NOT import submodules (the registry does) | | WP-S0 |
-| `sources/registry.py` | Auto-discovery, selection, safe fetch, health | `discover_sources() -> dict[str, Source]`; `get_source(name: str) -> Source`; `is_enabled(source: Source, profile: Profile) -> bool`; `select_sources(profile: Profile, names: Sequence[str] \| None = None) -> list[Source]`; `fetch_all(sources: Sequence[Source], profile: Profile, limit: int \| None = None) -> tuple[list[Job], list[SourceRunResult]]`; `check_health(sources: Sequence[Source]) -> list[SourceHealth]` | WP-S0 |
+| `sources/registry.py` | Auto-discovery, selection, safe fetch, health | `discover_sources() -> dict[str, Source]`; `get_source(name: str) -> Source`; `is_enabled(source: Source, profile: Profile) -> bool`; `select_sources(profile: Profile, names: Sequence[str] \| None = None) -> list[Source]`; `fetch_all(sources: Sequence[Source], profile: Profile, limit: int \| None = None) -> tuple[list[Job], list[SourceRunResult]]`; `check_health(sources: Sequence[Source], *, include_off: bool = False, enabled: Mapping[str, bool] \| None = None) -> list[SourceHealth]` | WP-S0 |
 | `sources/_http.py` | The only HTTP client sources may use | `USER_AGENT: str`; `RETRY_STATUSES: frozenset[int]`; `class HttpClient`: `__init__(self, source: str, *, min_interval_s: float = 1.0, timeout_s: float = 20.0, max_retries: int = 3, backoff_base_s: float = 1.0, respect_robots: bool = True, transport: httpx.BaseTransport \| None = None, sleep: Callable[[float], None] = time.sleep) -> None`; `get(self, url: str, *, params: Mapping[str, str \| int] \| None = None, headers: Mapping[str, str] \| None = None) -> httpx.Response`; `get_json(...same...) -> Any`; `get_text(...same...) -> str`; `allowed_by_robots(self, url: str) -> bool`; `close(self) -> None`; `__enter__`/`__exit__` | WP-S0 |
 | `sources/demo.py` | Offline source reading bundled sample jobs (`enabled_by_default = False`) | `class DemoSource`; `SOURCE: Source`; `parse(payload: list[dict[str, Any]]) -> list[Job]` | WP-S0 |
 | `sources/jobspy_source.py` | LinkedIn, Indeed, Glassdoor, Google Jobs via `python-jobspy` (optional extra) | `class JobSpySource`; `SOURCE`; `rows_to_jobs(rows: Iterable[Mapping[str, Any]]) -> list[Job]` | WP4 |
@@ -104,6 +104,11 @@ the public names with exact signatures. Anything not listed is private
 | `sources/remoteok.py` | RemoteOK JSON API | `class RemoteOKSource`; `SOURCE`; `parse(payload: list[dict[str, Any]]) -> list[Job]` | WP8 |
 | `sources/weworkremotely.py` | We Work Remotely RSS | `class WeWorkRemotelySource`; `SOURCE`; `parse(xml_text: str) -> list[Job]` | WP8 |
 | `sources/arbeitnow.py` | Arbeitnow JSON API | `class ArbeitnowSource`; `SOURCE`; `parse(payload: dict[str, Any]) -> list[Job]` | WP8 |
+| `sources/_sitemap.py` | Shared sitemap helpers (gzip size cap, `<loc>`/`<lastmod>` parsing) used by sitemap-based sources | `gunzip_limited(body: bytes, source: str, limit: int = MAX_SITEMAP_BYTES) -> bytes`; `sitemap_entries(http: HttpClient, source: str, url: str) -> list[tuple[str, str]]`; `slug_matches(url: str, terms: list[str]) -> bool` | WP5 |
+| `sources/_jsonld.py` | Shared schema.org `JobPosting` JSON-LD helpers | `job_postings(payload: Any) -> list[dict[str, Any]]`; `text`, `obj`, `first` (small value coercers) | WP5 |
+| `sources/jobicy.py` | Jobicy JSON API | `class JobicySource`; `SOURCE`; `parse(payload: dict[str, Any]) -> list[Job]` | WP8 |
+| `sources/himalayas.py` | Himalayas JSON API | `class HimalayasSource`; `SOURCE`; `parse(payload: dict[str, Any]) -> list[Job]` | WP8 |
+| `sources/themuse.py` | The Muse JSON API (off by default) | `class TheMuseSource`; `SOURCE`; `parse(payload: dict[str, Any]) -> list[Job]` | WP8 |
 | `sources/wttj.py` | Welcome to the Jungle (FR/EU) | `class WelcomeToTheJungleSource`; `SOURCE`; `parse(payload: Any) -> list[Job]` | WP5 |
 | `sources/rekrute.py` | Rekrute.com HTML scraper (MA) | `class RekruteSource`; `SOURCE`; `parse(html: str) -> list[Job]` | WP6 |
 | `sources/emploi_ma.py` | Emploi.ma HTML scraper (MA) | `class EmploiMaSource`; `SOURCE`; `parse(html: str) -> list[Job]` | WP7 |
@@ -181,7 +186,7 @@ error behaviour.
 | 5 | Store | `storage.upsert_jobs(new_jobs)` (skipped in dry run) | | `StorageError` propagates |
 | 6 | Hard filter | `filters.apply_hard_filters(new_jobs, profile, now=now)` | -> kept, `list[FilteredOut]`; each rejected job: `storage.mark_seen(id, SeenOutcome.FILTERED, reason)` | Never raises |
 | 7 | Pre-rank | `prerank.prerank(kept, profile, profile.prerank_top_k)` | -> `list[PrerankedJob]` (top K), cut `list[Job]`; each cut job: `mark_seen(id, PRERANK_CUT)` | Never raises |
-| 8 | AI score | `Scorer(provider, loaded, cache=cache, tracker=tracker, max_cost_usd=settings.max_cost_usd_per_run).score_many(ranked)` | -> `ScoringOutcome`; each scored job: `storage.save_score(scored, run_id)` + `mark_seen(id, SCORED)` | Never raises per job: an `LLMError`/`ScoreParseError` logs a warning, the job lands in `failed` and is **not** marked seen (retried next run). Budget hit: remaining jobs are skipped (not seen), warning logged |
+| 8 | AI score | `Scorer(provider, loaded, cache=cache, tracker=tracker, max_cost_usd=settings.max_cost_usd_per_run).score_many(ranked)` | -> `ScoringOutcome`; each scored job: `storage.save_score(scored, run_id)` + `mark_seen(id, SCORED)` | Never raises per job: an `LLMError`/`ScoreParseError` logs a warning, the job lands in `failed` and is **not** marked seen (retried next run). Scoring **stops early** after a fatal AI error (rejected key, unknown model) or `MAX_CONSECUTIVE_LLM_ERRORS` (3) errors in a row: jobs not attempted stay unseen (cached ones are still served) and are retried next run. Budget hit: remaining jobs are skipped (not seen), warning logged |
 | 9 | Digest | entries = scored jobs of this run with tier != `LOW`, sorted by score desc, first `profile.results_per_digest`; `report.render_digest(entries, profile, stats)` then `report.write_digest(html, md, paths.reports_dir, started_at=stats.started_at, dry_run=dry_run)` | -> 2 file paths | `OSError` on write is wrapped as `JobScoutError("Could not write digest ...")`. **Exception:** if this run scored zero jobs (`stats.scored == 0`) and `latest.html` / `latest.md` already exist, nothing is written (no empty timestamped digest, `latest.*` untouched), `stats.digest_unchanged = True` and `stats.digest_html/md` point at the existing `latest.*`; the CLI prints "No new jobs since the last run; latest digest unchanged: <path>" and step 10 is skipped. The first-ever run with nothing found still writes the friendly empty-state digest |
 | 10 | Notify | `notify.send_notifications(profile, settings, entries, html, md)` only if `send and not dry_run` | -> channels delivered | Never raises (each channel's `NotifyError` is logged as a warning) |
 | 11 | Finish | fill `stats` from tracker/outcome, `storage.finish_run(stats)` (skipped in dry run); close storage/cache **only if `run_pipeline` created them** | -> `RunStats` | |
@@ -193,14 +198,17 @@ calls), uses no cache, performs **no writes** (no `start_run`, `upsert_jobs`,
 notifications, and writes the digest to `reports/dry-run/`.
 
 **Seen semantics:** "seen" means fully processed for this profile: filtered
-out, cut by pre-rank, or scored. Dedupe drops a job if its `job_id` **or** its
-`fuzzy_key()` belongs to a seen job. To re-evaluate everything after editing a
+out, cut by pre-rank, or scored. Dedupe drops a job if its `job_id` belongs to a seen job (any age) **or**
+its `fuzzy_key()` belongs to a job first seen in the last 30 days (never for an
+unknown or placeholder company). To re-evaluate everything after editing a
 profile, delete `profiles/<name>/data/jobs.db` (the LLM cache in
-`llm_cache.db` survives). Cached scores are reused only while the CV and the
-AI-relevant preferences (what the prompt sends: target titles, skills,
-seniority, dealbreakers, ...) are unchanged and the model is the same.
-Changing sources, exclusion lists, notification or digest settings keeps the
-cache; changing the CV or those preferences re-scores the jobs.
+`llm_cache.db` survives). Cached scores are reused only while the profile hash,
+model and `PROMPT_VERSION` are unchanged. The profile hash is the CV text plus
+the profile fields shown to the AI (`interfaces.PROFILE_HASH_FIELDS`: target
+titles, seniority, years of experience, skills, locations, countries, remote
+types, languages, contract types, minimum salary, dealbreakers). Exclusions,
+sources, notification and digest-size settings are not in the hash, so
+changing them keeps the cache; changing the CV or a hashed field re-scores.
 
 ### 3.1 Stage details
 
@@ -224,7 +232,11 @@ ones whose title part has `difflib.SequenceMatcher` ratio >=
 `FUZZY_TITLE_THRESHOLD` with a kept one. Order of first appearance is
 preserved. `drop_seen` removes jobs whose id is in `storage.seen_job_ids(...)`
 or whose fuzzy key is in `storage.seen_fuzzy_keys(...)`. `dedupe` = batch then
-drop_seen (skipped when `storage is None`).
+drop_seen (skipped when `storage is None`). Jobs whose company is unknown or a
+placeholder have no fuzzy identity: they are never merged by fuzzy key (their
+URL id is used instead). Across runs the fuzzy key is only compared with jobs
+first seen in the last `FUZZY_LOOKBACK_DAYS` (30) days; URL-id matching has no
+time limit.
 
 **Hard filter (`filters.py`).** Principle: **unknown data never excludes a
 job**. Rules in this order; the first failing rule gives the reason:
@@ -321,16 +333,17 @@ Global options (Typer callback): `-v/--verbose` (debug logs),
 | Command | Options | Behaviour |
 |---|---|---|
 | `init NAME` | | `init_profile`; copies `_example/cv.md`, `profile.yaml`, `.env.example` -> `.env`; refuses if `profiles/NAME` exists; prints next steps |
-| `run` | `--profile/-p NAME` (required), `--dry-run`, `--sources a,b` (comma list, repeatable), `--limit N` (per source) | `load_profile`, `load_settings(paths.env)`, `run_pipeline`; prints a summary: fetched / new / filtered / scored / cached, tokens, cost, digest path, failed sources; exits non-zero when every AI call or every source failed |
+| `run` | `--profile/-p NAME` (required), `--dry-run`, `--sources a,b` (comma list, repeatable), `--limit N` (per source) | `load_profile`, `load_settings(paths.env)`, `run_pipeline`; prints a summary: fetched / new / filtered / scored / cached, tokens, cost, digest path, failed sources; exits 1 when every scoring attempt failed or every source failed |
 | `report` | `--profile/-p`, `--no-open`, `--markdown` | Prints the latest digest path, opens it with `webbrowser.open` unless `--no-open`; `--markdown` prints `latest.md` to stdout |
 | `list` | `--profile/-p`, `--status S` (repeatable), `--min-score N`, `--limit N` (default 50), `--all` (include unscored) | Table: id (8 chars), score, tier, status, title, company, location, source |
 | `mark JOB_ID STATUS` | `--profile/-p`, `--note TEXT` | `resolve_job_id` (prefix >= 4 chars) then `set_status` |
 | `tailor JOB_ID` | `--profile/-p` | See Tailor above; prints the file path |
-| `sources` | `--profile/-p` (optional, shows per-profile enabled state), `--no-check`, `--all` | Lists name, enabled, description, disabled reason; runs `check_health` (thread pool, max 4 workers) unless `--no-check`; sources that are switched off are not checked live unless `--all` is passed |
+| `sources` | `--profile/-p` (optional, shows per-profile enabled state), `--no-check`, `--all` | Lists name, enabled, description, disabled reason; runs `check_health` (thread pool, max 4 workers) unless `--no-check`; sources that are switched off are not contacted (their health line says `off — <reason>`, printed once) unless `--all` is passed |
 | `doctor` | `--profile/-p` (optional), `--no-network`, `--check-llm` | Prints each `DoctorCheck` with ok/warn/fail; exit 1 if any fail |
 
-Exit codes: 0 success; 1 `JobScoutError` or doctor failure; 2 usage error
-(Typer); 130 Ctrl-C. `main()` catches `JobScoutError` and prints
+Exit codes: 0 success; 1 `JobScoutError`, doctor failure, or a `run` where every
+scoring attempt failed or every source failed (the run summary is still
+printed first); 2 usage error (Typer); 130 Ctrl-C. `main()` catches `JobScoutError` and prints
 `Error: <message>` (+ `Hint: ...`) to stderr with no traceback. Any other
 exception prints `Unexpected error: <Type>: <message> (re-run with -v for the
 full traceback)`; the traceback is shown only with `-v`.
@@ -412,10 +425,10 @@ ordered by source name.
 ### 4.4 `HttpClient` behaviour (`sources/_http.py`)
 
 * `USER_AGENT = f"job-scout/{__version__} (+https://github.com/job-scout/job-scout; personal job search, respects robots.txt)"`. No personal data.
-* One `httpx.Client(timeout=timeout_s, follow_redirects=True, headers={"User-Agent": USER_AGENT})` per instance; `transport` is injected in tests (`httpx.MockTransport`).
+* One `httpx.Client(timeout=timeout_s, follow_redirects=False, headers={"User-Agent": USER_AGENT})` per instance; `transport` is injected in tests (`httpx.MockTransport`). Redirects are followed by the client itself (up to `MAX_REDIRECTS`) and every hop is robots-checked.
 * Rate limit: at least `min_interval_s` between two requests to the same host from one client (uses the injected `sleep`).
-* robots.txt: when `respect_robots`, fetch `<scheme>://<host>/robots.txt` once per host (cached), parse with `urllib.robotparser`; unreachable or 4xx robots.txt = allowed. Disallowed URL -> `SourceError("blocked by robots.txt: <path>")` without requesting it.
-* Retries: up to `max_retries` extra attempts on `httpx.TimeoutException`, `httpx.TransportError` and statuses in `RETRY_STATUSES = {429, 500, 502, 503, 504}`. Delay `backoff_base_s * 2**attempt + random.uniform(0, 0.5)`, or `Retry-After` seconds if present, capped at 30 s.
+* robots.txt: when `respect_robots`, fetch `<scheme>://<host>/robots.txt` once per host (cached), parse with `urllib.robotparser`. RFC 9309: a 4xx robots.txt = no rules (allowed); a 5xx answer or a network error = unreachable, so the whole site is treated as disallowed for that run. Disallowed URL -> `SourceError("blocked by robots.txt: <path>")` without requesting it.
+* Retries: up to `max_retries` extra attempts on `httpx.TimeoutException`, `httpx.TransportError` and statuses in `RETRY_STATUSES = {429, 500, 502, 503, 504}`. Delay `backoff_base_s * 2**attempt + random.uniform(0, 0.5)`, or `Retry-After` seconds if present. A `Retry-After` above 30 s (`MAX_DELAY_S`) makes the client give up for this run instead of retrying early; other delays are capped at 30 s.
 * Other 4xx: no retry, `SourceError("HTTP <code> from <host>")` (403 -> hint "the site may block automated access").
 * Final failure -> `SourceError`. Never logs query strings that could contain secrets (sources have none, but keep it that way).
 
@@ -606,7 +619,7 @@ and `doctor` output.
 ### 5.6 Dependencies (for WP0)
 
 Runtime: `typer>=0.12`, `pydantic>=2.7`, `httpx>=0.27`, `litellm>=1.50`,
-`jinja2>=3.1`, `pyyaml>=6.0`, `python-dotenv>=1.0`, `beautifulsoup4>=4.12`.
+`jinja2>=3.1`, `pyyaml>=6.0`, `python-dotenv>=1.0`, `beautifulsoup4>=4.12`, `tenacity>=9.2` (LiteLLM needs it for retries).
 Optional extra `jobspy`: `python-jobspy>=1.1`. Dev group: `pytest>=8`,
 `pytest-cov`, `ruff`, `mypy`, `types-PyYAML`, `pre-commit`. Build backend
 `hatchling`; package data must include `report/templates/*.j2` and
@@ -860,9 +873,10 @@ or wrongly typed required keys are errors. `extract_json` strips Markdown code
 fences and takes the outermost `{...}` before validating. Bad JSON -> one
 retry -> otherwise the job is reported as failed for this run.
 
-Rubric given to the AI (in `SYSTEM_PROMPT`): 90-100 near-perfect, apply today;
-75-89 strong; 60-74 good with gaps; 40-59 stretch; < 40 poor fit. Any
-dealbreaker hit caps the score at 30 and is listed in `red_flags`.
+Rubric given to the AI (in `SYSTEM_PROMPT`, `PROMPT_VERSION = "2"`): 80-100
+strong match; 65-79 good match with one or two real gaps; 50-64 stretch;
+below 50 poor fit. The bands equal the digest tiers below. Any dealbreaker hit
+caps the score at 30 and is listed in `red_flags`.
 
 Tiers (`interfaces.tier_for_score`):
 
@@ -907,8 +921,8 @@ in `interfaces.py`, it reports the need instead of editing.
 5. Unknown data never excludes a job in the hard filter; seniority is not a hard filter.
 6. Pre-rank is a weighted keyword overlap (title 0.40, must-have 0.45, nice-to-have 0.15), no embeddings in v1.
 7. The LLM cache stores validated `ScoreResult`s keyed by (job content hash, profile hash, model, prompt version) in a separate `data/llm_cache.db`, so deleting `jobs.db` keeps the cache.
-8. The profile hash covers the CV plus only the profile fields the AI sees, so changing sources or digest size does not invalidate cached scores.
-9. Scoring is sequential with exactly one retry on invalid JSON; an optional per-run USD budget (`JOB_SCOUT_MAX_COST_USD`) stops scoring early.
+8. The profile hash covers the CV plus only the profile fields the AI sees (`PROFILE_HASH_FIELDS`), so changing sources or digest size does not invalidate cached scores.
+9. Scoring is sequential with exactly one retry on invalid JSON; an optional per-run USD budget (`JOB_SCOUT_MAX_COST_USD`) stops scoring early, as does a fatal AI error (rejected key, unknown model) or 3 AI errors in a row.
 10. Provider defaults to `mock` when `JOB_SCOUT_PROVIDER` is unset; a real provider with a missing key is a `ConfigError`, never a silent fallback to mock.
 11. `.env` is read without touching `os.environ`; the process environment wins over the file; keys are passed to LiteLLM explicitly.
 12. Secrets are `SecretStr` and registered with a log redaction filter; CV text, prompts and LLM responses are never logged.

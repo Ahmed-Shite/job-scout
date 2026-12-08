@@ -171,7 +171,7 @@ class JobSpySource:
         """One small live request; never raises."""
         scrape = _load_scrape()
         if scrape is None:
-            msg = f"python-jobspy not installed: {HINT}"
+            msg = f"needs extra: {HINT}"
             return SourceHealth(name=self.name, status=HealthStatus.DISABLED, message=msg)
         start = time.monotonic()
         try:

@@ -249,6 +249,7 @@ def test_package_missing_returns_empty_and_disabled(
     assert len(warnings) == 1 and "uv sync --extra jobspy" in warnings[0].getMessage()
     health = SOURCE.health_check()
     assert health.status is HealthStatus.DISABLED
+    assert health.message.startswith("needs extra:")
     assert "uv sync --extra jobspy" in health.message
 
 

@@ -34,3 +34,6 @@ profiles/*
 profiles/_example/.env
 profiles/_example/data/
 profiles/_example/reports/
+
+# Claude Code agent worktrees
+.claude/worktrees/

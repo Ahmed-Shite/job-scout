@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from email.utils import parsedate_to_datetime
 from types import TracebackType
 from typing import Any, Self
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -29,6 +29,8 @@ USER_AGENT: str = (
 )
 RETRY_STATUSES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 MAX_DELAY_S = 30.0
+MAX_REDIRECTS = 5
+_REDIRECT_STATUSES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
 
 
 def _retry_after_seconds(value: str | None) -> float | None:
@@ -44,6 +46,13 @@ def _retry_after_seconds(value: str | None) -> float | None:
     except (TypeError, ValueError):
         return None
     return max(0.0, when.timestamp() - time.time())
+
+
+def _disallow_all() -> RobotFileParser:
+    """A robots.txt parser that forbids everything (robots.txt unreachable, RFC 9309)."""
+    parser = RobotFileParser()
+    parser.parse(["User-agent: *", "Disallow: /"])
+    return parser
 
 
 class HttpClient:
@@ -72,7 +81,7 @@ class HttpClient:
         self._robots: dict[str, RobotFileParser | None] = {}
         self._client = httpx.Client(
             timeout=timeout_s,
-            follow_redirects=True,
+            follow_redirects=False,  # redirects are followed in ``_send``, robots-checked
             headers={"User-Agent": USER_AGENT},
             transport=transport,
         )
@@ -123,13 +132,53 @@ class HttpClient:
         return self.get(url, params=params, headers=headers).text
 
     def allowed_by_robots(self, url: str) -> bool:
-        """Whether robots.txt allows fetching ``url`` (allowed if it cannot be read)."""
+        """Whether robots.txt allows fetching ``url``.
+
+        RFC 9309: a 4xx answer for robots.txt means "no rules" (allowed); a 5xx
+        answer or a network error means "unreachable", so the whole site is
+        treated as disallowed for this run.
+        """
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}"
         if origin not in self._robots:
             self._robots[origin] = self._load_robots(origin)
         parser = self._robots[origin]
         return True if parser is None else parser.can_fetch(USER_AGENT, url)
+
+    def _send(
+        self,
+        url: str,
+        params: Mapping[str, str | int] | None,
+        headers: Mapping[str, str] | None,
+    ) -> httpx.Response:
+        """One GET that follows up to ``MAX_REDIRECTS`` redirects, checking robots at each hop."""
+        current = url
+        for hop in range(MAX_REDIRECTS + 1):
+            self._wait_for_slot(urlsplit(current).netloc)
+            same_host = urlsplit(current).netloc == urlsplit(url).netloc
+            response = self._client.get(
+                current,
+                params=params if hop == 0 else None,
+                headers=headers if same_host else None,
+            )
+            target = self._redirect_target(current, response)
+            if target is None:
+                return response
+            if self._respect_robots and not self.allowed_by_robots(target):
+                raise SourceError(
+                    self._source,
+                    f"blocked by robots.txt after a redirect: {urlsplit(target).path or '/'}",
+                )
+            current = target
+        raise SourceError(self._source, f"too many redirects from {urlsplit(url).netloc}")
+
+    @staticmethod
+    def _redirect_target(current: str, response: httpx.Response) -> str | None:
+        location = response.headers.get("Location")
+        if response.status_code not in _REDIRECT_STATUSES or not location:
+            return None
+        target = urljoin(current, location)
+        return target if urlsplit(target).scheme in ("http", "https") else None
 
     def close(self) -> None:
         """Close the underlying client."""
@@ -162,24 +211,48 @@ class HttpClient:
     def _load_robots(self, origin: str) -> RobotFileParser | None:
         """Fetch and parse robots.txt once; None means 'treat as allowed'."""
         host = urlsplit(origin).netloc
-        self._wait_for_slot(host)
+        parser = RobotFileParser()
         try:
-            response = self._client.get(f"{origin}/robots.txt")
+            response = self._fetch_robots(f"{origin}/robots.txt")
         except httpx.HTTPError as exc:
             logger.debug("robots.txt unreachable host=%s error=%s", host, type(exc).__name__)
-            return None
+            return _disallow_all()
+        if response.status_code >= 500 or response.is_redirect:
+            logger.debug("robots.txt unavailable host=%s status=%d", host, response.status_code)
+            return _disallow_all()
         if response.status_code >= 400:
             return None
-        parser = RobotFileParser()
         parser.parse(response.text.splitlines())
         return parser
 
-    def _delay(self, attempt: int, response: httpx.Response | None) -> float:
-        """Backoff delay for the given attempt; ``Retry-After`` wins when present."""
+    def _fetch_robots(self, url: str) -> httpx.Response:
+        """GET robots.txt, following up to ``MAX_REDIRECTS`` redirects (no robots check)."""
+        self._wait_for_slot(urlsplit(url).netloc)
+        response = self._client.get(url)
+        for _ in range(MAX_REDIRECTS):
+            target = self._redirect_target(url, response)
+            if target is None:
+                break
+            self._wait_for_slot(urlsplit(target).netloc)
+            url = target
+            response = self._client.get(url)
+        return response
+
+    def _delay(self, host: str, attempt: int, response: httpx.Response | None) -> float:
+        """Backoff delay for the given attempt; ``Retry-After`` wins when present.
+
+        A ``Retry-After`` above ``MAX_DELAY_S`` means the site wants us gone for
+        a while: give up instead of retrying sooner than it asked.
+        """
         if response is not None:
             hinted = _retry_after_seconds(response.headers.get("Retry-After"))
             if hinted is not None:
-                return min(hinted, MAX_DELAY_S)
+                if hinted > MAX_DELAY_S:
+                    raise SourceError(
+                        self._source,
+                        f"{host} asked to wait {hinted:.0f}s (Retry-After); giving up for this run",
+                    )
+                return hinted
         delay = self._backoff_base_s * 2.0**attempt + random.uniform(0, 0.5)
         return min(delay, MAX_DELAY_S)
 
@@ -193,9 +266,8 @@ class HttpClient:
         final: bool,
     ) -> httpx.Response | None:
         """One request. Returns the response, or None to retry; raises on final failure."""
-        self._wait_for_slot(host)
         try:
-            response = self._client.get(url, params=params, headers=headers)
+            response = self._send(url, params, headers)
         except httpx.TransportError as exc:
             if final:
                 msg = f"{type(exc).__name__} contacting {host} after {attempt + 1} attempts"
@@ -220,6 +292,6 @@ class HttpClient:
         self, host: str, attempt: int, response: httpx.Response | None, reason: str
     ) -> None:
         """Sleep before the next attempt."""
-        delay = self._delay(attempt, response)
+        delay = self._delay(host, attempt, response)
         logger.debug("retrying host=%s reason=%s delay_s=%.1f", host, reason, delay)
         self._sleep(delay)

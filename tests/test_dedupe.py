@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from datetime import datetime, timedelta
 
-from job_scout.dedupe import FUZZY_TITLE_THRESHOLD, dedupe, dedupe_batch, drop_seen
-from job_scout.interfaces import Job, SeenOutcome
+from job_scout.dedupe import (
+    FUZZY_LOOKBACK_DAYS,
+    FUZZY_TITLE_THRESHOLD,
+    dedupe,
+    dedupe_batch,
+    drop_seen,
+)
+from job_scout.interfaces import Job, SeenOutcome, utcnow
 from job_scout.storage import SQLiteStorage
 
 MakeJob = Callable[..., Job]
@@ -73,7 +80,7 @@ class _FakeStorage:
     def seen_job_ids(self, job_ids: Iterable[str]) -> set[str]:
         return self.ids & set(job_ids)
 
-    def seen_fuzzy_keys(self, keys: Iterable[str]) -> set[str]:
+    def seen_fuzzy_keys(self, keys: Iterable[str], since: datetime | None = None) -> set[str]:
         return self.keys & set(keys)
 
 
@@ -123,3 +130,45 @@ class TestDedupe:
             storage.upsert_jobs([seen])
             storage.mark_seen(seen.job_id, SeenOutcome.PRERANK_CUT)
             assert dedupe([seen, fresh, fresh], storage) == [fresh]
+
+
+class TestPlaceholderCompanies:
+    def test_unknown_company_jobs_are_not_merged_in_batch(self, make_job: MakeJob) -> None:
+        a = make_job(company="Unknown company", url="https://a.example/1", description="aa")
+        b = make_job(company="Unknown company", url="https://b.example/2", description="bbbb")
+        assert dedupe_batch([a, b]) == [a, b]
+
+    def test_similar_titles_with_unknown_company_are_kept(self, make_job: MakeJob) -> None:
+        first = make_job(company="Unknown company", title="Backend Engineer", url="https://x/1")
+        second = make_job(company="Unknown company", title="Backend Engineers", url="https://x/2")
+        assert len(dedupe_batch([first, second])) == 2
+
+    def test_unknown_company_is_not_dropped_by_a_seen_twin(self, make_job: MakeJob) -> None:
+        seen = make_job(company="Unknown company", url="https://a.example/1")
+        other = make_job(company="Unknown company", url="https://b.example/2")
+        with SQLiteStorage(":memory:") as storage:
+            storage.upsert_jobs([seen])
+            storage.mark_seen(seen.job_id, SeenOutcome.SCORED)
+            assert drop_seen([other], storage) == [other]
+
+    def test_real_company_twin_is_still_dropped(self, make_job: MakeJob) -> None:
+        seen = make_job(source="a", url="https://a.example/1")
+        twin = make_job(source="b", url="https://b.example/2")
+        with SQLiteStorage(":memory:") as storage:
+            storage.upsert_jobs([seen])
+            storage.mark_seen(seen.job_id, SeenOutcome.SCORED)
+            assert drop_seen([twin], storage) == []
+
+
+class TestFuzzyLookback:
+    def test_old_twin_is_not_matched_but_same_url_still_is(self, make_job: MakeJob) -> None:
+        old = make_job(source="a", url="https://a.example/1")
+        twin = make_job(source="b", url="https://b.example/2")
+        later = utcnow() + timedelta(days=FUZZY_LOOKBACK_DAYS + 1)
+        with SQLiteStorage(":memory:") as storage:
+            storage.upsert_jobs([old])
+            storage.mark_seen(old.job_id, SeenOutcome.SCORED)
+            assert drop_seen([twin], storage, now=later) == [twin]
+            assert drop_seen([old], storage, now=later) == []  # URL id: no time limit
+            soon = utcnow() + timedelta(days=FUZZY_LOOKBACK_DAYS - 1)
+            assert drop_seen([twin], storage, now=soon) == []

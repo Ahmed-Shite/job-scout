@@ -17,6 +17,7 @@ from job_scout.interfaces import (
     ScoreResult,
     utcnow,
 )
+from job_scout.scoring.prompt import neutralise_tags
 
 logger = logging.getLogger("job_scout.tailor")
 
@@ -57,9 +58,10 @@ def _assessment_block(score: ScoreResult) -> str:
     return (
         "<fit_assessment>\n"
         f"Score: {score.score}/100\n"
-        f"Summary: {score.fit_summary}\n"
-        f"Matched skills: {_list_or_none(score.matched_skills)}\n"
-        f"Missing skills (do not claim these): {_list_or_none(score.missing_skills)}\n"
+        f"Summary: {neutralise_tags(score.fit_summary)}\n"
+        f"Matched skills: {neutralise_tags(_list_or_none(score.matched_skills))}\n"
+        "Missing skills (do not claim these): "
+        f"{neutralise_tags(_list_or_none(score.missing_skills))}\n"
         "</fit_assessment>\n\n"
     )
 
@@ -70,16 +72,16 @@ def build_tailor_prompt(job: Job, profile: Profile, cv_text: str, score: ScoreRe
     languages = ", ".join(profile.languages) or "not specified"
     return (
         f"<candidate_preferences>\n"
-        f"Target titles: {_list_or_none(profile.target_titles)}\n"
+        f"Target titles: {neutralise_tags(_list_or_none(profile.target_titles))}\n"
         f"Languages: {languages}\n"
         f"</candidate_preferences>\n\n"
-        f"<cv>\n{cv_text}\n</cv>\n\n"
+        f"<cv>\n{neutralise_tags(cv_text)}\n</cv>\n\n"
         f"{assessment}"
         f"<job_posting>\n"
-        f"Title: {job.title}\n"
-        f"Company: {job.company}\n"
-        f"Location: {job.location or 'not stated'}\n"
-        f"Description:\n{job.description or '(no description available)'}\n"
+        f"Title: {neutralise_tags(job.title)}\n"
+        f"Company: {neutralise_tags(job.company)}\n"
+        f"Location: {neutralise_tags(job.location or 'not stated')}\n"
+        f"Description:\n{neutralise_tags(job.description or '(no description available)')}\n"
         f"</job_posting>\n\n"
         "Write the tailored CV summary and the cover letter draft now."
     )

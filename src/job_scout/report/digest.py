@@ -55,7 +55,6 @@ _SENIORITY_TEXT: dict[SeniorityMatch, str] = {
     SeniorityMatch.MATCH: "Level fits",
     SeniorityMatch.UNDER: "More junior than you",
     SeniorityMatch.OVER: "More senior than you",
-    SeniorityMatch.UNCLEAR: "Level unclear",
 }
 _REMOTE_TEXT: dict[RemoteType, str] = {
     RemoteType.REMOTE: "Remote",
@@ -184,7 +183,7 @@ def _card(entry: ScoredJob, profile_name: str) -> CardView:
         matched=list(result.matched_skills),
         missing=list(result.missing_skills),
         red_flags=list(result.red_flags),
-        seniority=_SENIORITY_TEXT[result.seniority_match],
+        seniority=_SENIORITY_TEXT.get(result.seniority_match, ""),
         short_id=short_id,
         mark_cmd=f"job-scout mark {short_id} shortlisted{profile_opt}",
         tailor_cmd=f"job-scout tailor {short_id}{profile_opt}",

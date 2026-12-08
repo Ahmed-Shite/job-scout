@@ -10,7 +10,6 @@ Because of the request limit, ``fetch`` makes ONE request per run.
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from job_scout.interfaces import (
@@ -125,16 +124,10 @@ class RemotiveSource:
         return matched[:limit]
 
     def health_check(self) -> SourceHealth:
-        """One small live request; never raises."""
-        start = time.monotonic()
-        try:
-            payload = self._client().get_json(API_URL, params={"search": "python", "limit": 1})
-            count = len(parse(payload))
-        except Exception as exc:  # health checks never raise
-            return SourceHealth(name=self.name, status=HealthStatus.FAILING, message=str(exc))
-        status = HealthStatus.OK if count else HealthStatus.DEGRADED
-        latency = int((time.monotonic() - start) * 1000)
-        return SourceHealth(name=self.name, status=status, latency_ms=latency, sample_count=count)
+        """No request: Remotive allows about four a day, which a real run needs more."""
+        return SourceHealth(
+            name=self.name, status=HealthStatus.OK, message="not checked (rate-limited API)"
+        )
 
 
 SOURCE = RemotiveSource()

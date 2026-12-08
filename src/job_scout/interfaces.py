@@ -348,6 +348,24 @@ def compute_job_id(url: str) -> str:
     return _sha256_hex(canonicalize_url(url))[:16]
 
 
+#: Normalised company names that mean "company not known" (see ``Job.has_fuzzy_identity``).
+_PLACEHOLDER_COMPANIES: Final = frozenset(
+    {
+        "unknown company",
+        "unknown",
+        "company confidential",
+        "confidential",
+        "confidential company",
+        "anonymous",
+        "undisclosed",
+        "not specified",
+        "n a",
+        "na",
+        "none",
+        "tbd",
+    }
+)
+
 _LEGAL_SUFFIXES: Final = frozenset(
     {"inc", "ltd", "llc", "sa", "sas", "sarl", "gmbh", "bv", "plc", "corp", "co", "ag", "srl"}
 )
@@ -462,6 +480,15 @@ class Job(BaseModel):
         """
         payload = "\n".join([self.title, self.company, self.location, self.description])
         return _sha256_hex(payload)[:16]
+
+    def has_fuzzy_identity(self) -> bool:
+        """False when the company is empty or a placeholder: fuzzy matching would be unsafe.
+
+        Two different jobs titled "Backend Engineer" in the same city, both from
+        "Unknown company", must not be merged.
+        """
+        words = [w for w in normalize_key_text(self.company).split() if w not in _LEGAL_SUFFIXES]
+        return bool(words) and " ".join(words) not in _PLACEHOLDER_COMPANIES
 
     def fuzzy_key(self) -> str:
         """Key for fuzzy dedupe across sources: ``"<company>|<title>|<city>"``.
@@ -614,20 +641,33 @@ class Profile(BaseModel):
         return self.countries[0] if self.countries else None
 
 
-#: Profile fields that do NOT influence the AI score; excluded from the profile hash.
-_PROFILE_HASH_EXCLUDE: Final = frozenset(
-    {"name", "sources", "notify", "results_per_digest", "prerank_top_k", "max_job_age_days"}
+#: Profile fields the AI actually sees (``scoring.prompt._preferences_block``). Only these
+#: and the CV text go into the profile hash; a test keeps the two lists in step.
+PROFILE_HASH_FIELDS: Final = frozenset(
+    {
+        "target_titles",
+        "seniority",
+        "years_experience",
+        "skills",
+        "locations",
+        "countries",
+        "remote_types",
+        "languages",
+        "contract_types",
+        "min_salary",
+        "dealbreakers",
+    }
 )
 
 
 def compute_profile_hash(profile: Profile, cv_text: str) -> str:
-    """SHA-256 (first 16 hex chars) of the CV text plus score-relevant profile fields.
+    """SHA-256 (first 16 hex chars) of the CV text plus the profile fields sent to the AI.
 
     Part of the LLM cache key. Changing the CV or anything the AI sees
     (titles, skills, seniority, dealbreakers, ...) invalidates cached scores;
-    changing sources, notifications or digest size does not.
+    changing exclusions, sources, notifications or digest size does not.
     """
-    relevant = profile.model_dump(mode="json", exclude=set(_PROFILE_HASH_EXCLUDE))
+    relevant = profile.model_dump(mode="json", include=set(PROFILE_HASH_FIELDS))
     payload = json.dumps(relevant, sort_keys=True, ensure_ascii=False) + "\n---\n" + cv_text
     return _sha256_hex(payload)[:16]
 
@@ -920,8 +960,10 @@ class RunStats(BaseModel):
     preranked: int = 0  # jobs sent to AI scoring (<= prerank_top_k)
     scored: int = 0  # successful scores (including cache hits)
     cache_hits: int = 0
-    scoring_failures: int = 0
-    llm_calls: int = 0
+    scoring_failures: int = 0  # jobs that could not be scored (failed or left for the next run)
+    scoring_error: str | None = None  # first failure reason, one line, with its hint
+    llm_calls: int = 0  # attempted AI calls, including failed ones
+    llm_failures: int = 0  # attempted AI calls that failed
     usage: TokenUsage = Field(default_factory=TokenUsage)
     cost_usd: float | None = None
     digest_html: str | None = None  # path as string
@@ -947,8 +989,11 @@ class Storage(Protocol):
         """Return the subset of ``job_ids`` already marked seen."""
         ...
 
-    def seen_fuzzy_keys(self, keys: Iterable[str]) -> set[str]:
-        """Return the subset of ``Job.fuzzy_key()`` values belonging to seen jobs."""
+    def seen_fuzzy_keys(self, keys: Iterable[str], since: datetime | None = None) -> set[str]:
+        """Return the subset of ``Job.fuzzy_key()`` values belonging to seen jobs.
+
+        With ``since``, only jobs first seen at or after that time count.
+        """
         ...
 
     def mark_seen(self, job_id: str, outcome: SeenOutcome, reason: str | None = None) -> None: ...
@@ -1025,7 +1070,15 @@ class SourceError(JobScoutError):
 
 
 class LLMError(JobScoutError):
-    """The AI provider failed (auth, network, rate limit after retries, budget)."""
+    """The AI provider failed (auth, network, rate limit after retries, budget).
+
+    ``fatal`` is True when retrying other jobs cannot help (rejected API key,
+    unknown model): the scoring loop stops calling the provider.
+    """
+
+    def __init__(self, message: str, *, hint: str | None = None, fatal: bool = False) -> None:
+        super().__init__(message, hint=hint)
+        self.fatal = fatal
 
 
 class ScoreParseError(LLMError):

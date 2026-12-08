@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from types import SimpleNamespace
 from typing import Any
 
@@ -168,3 +169,25 @@ def test_auth_hint_for_keyless_provider(monkeypatch: pytest.MonkeyPatch) -> None
         provider.complete("s", "u")
     assert info.value.hint is not None
     assert ".env" in info.value.hint
+
+
+FATAL_LABELS = {"rejected the API key", "was not found"}
+
+
+@pytest.mark.parametrize(
+    ("exc", "fatal"), [(exc, label in FATAL_LABELS) for exc, label in _errors()]
+)
+def test_only_auth_and_model_errors_are_fatal(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception, fatal: bool
+) -> None:
+    _patch(monkeypatch, exc)
+    with pytest.raises(LLMError) as info:
+        LiteLLMProvider(_settings()).complete("s", "u")
+    assert info.value.fatal is fatal
+
+
+def test_litellm_is_told_not_to_download_its_cost_map(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LITELLM_LOCAL_MODEL_COST_MAP", raising=False)
+    _patch(monkeypatch, _fake_response())
+    LiteLLMProvider(_settings()).complete("s", "u")
+    assert os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] == "True"

@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from job_scout.interfaces import (
     CacheKey,
     Job,
+    JobScoutError,
     LLMError,
     LLMProvider,
     LLMResponse,
@@ -46,7 +47,9 @@ from job_scout.scoring.schema import parse_score_response
 
 logger = logging.getLogger(__name__)
 
-_MAX_FAILURE_CHARS = 200
+_MAX_FAILURE_CHARS = 300
+#: Stop calling the provider after this many AI errors in a row.
+MAX_CONSECUTIVE_LLM_ERRORS = 3
 
 
 @dataclass
@@ -56,6 +59,22 @@ class ScoringOutcome:
     scored: list[ScoredJob] = field(default_factory=list)
     failed: list[tuple[Job, str]] = field(default_factory=list)
     budget_exhausted: bool = False
+    #: Why scoring stopped early (provider failing); the remaining jobs stay unseen.
+    aborted_reason: str | None = None
+    #: Jobs not attempted because scoring was aborted (they are retried next run).
+    skipped_after_abort: int = 0
+
+    @property
+    def not_scored(self) -> int:
+        """Jobs that could not be scored: failed ones plus those left after an abort."""
+        return len(self.failed) + self.skipped_after_abort
+
+    @property
+    def first_error(self) -> str | None:
+        """Reason of the first failure (one line, with its hint), if any."""
+        if self.failed:
+            return self.failed[0][1]
+        return self.aborted_reason
 
 
 class _BudgetExhaustedError(LLMError):
@@ -102,25 +121,35 @@ class Scorer:
         return self._scored(ranked, result, cached=False)
 
     def score_many(self, ranked: Sequence[PrerankedJob]) -> ScoringOutcome:
-        """Score many jobs sequentially; never raises for per-job errors."""
+        """Score many jobs sequentially; never raises for per-job errors.
+
+        Stops calling the provider after a fatal error (rejected key, unknown
+        model) or ``MAX_CONSECUTIVE_LLM_ERRORS`` AI errors in a row. The jobs
+        left over are still served from the cache but otherwise stay unseen.
+        """
         outcome = ScoringOutcome()
         skipped = 0
+        errors_in_a_row = 0
         for item in ranked:
-            if outcome.budget_exhausted:
+            if outcome.budget_exhausted or outcome.aborted_reason is not None:
                 skipped += self._score_cached_only(item, outcome)
                 continue
             try:
                 outcome.scored.append(self.score_job(item))
+                errors_in_a_row = 0
             except _BudgetExhaustedError:
                 outcome.budget_exhausted = True
                 skipped += self._score_cached_only(item, outcome)
             except Exception as exc:  # per-job isolation boundary (ARCHITECTURE 5.2)
-                outcome.failed.append((item.job, _failure_reason(exc)))
-                logger.warning(
-                    "scoring failed job_id=%s error=%s",
-                    item.job.job_id,
-                    _failure_reason(exc),
-                )
+                reason = _failure_reason(exc)
+                outcome.failed.append((item.job, reason))
+                logger.warning("scoring failed job_id=%s error=%s", item.job.job_id, reason)
+                errors_in_a_row = errors_in_a_row + 1 if isinstance(exc, LLMError) else 0
+                if _should_abort(exc, errors_in_a_row):
+                    outcome.aborted_reason = reason
+                    logger.warning("scoring stopped: the AI provider keeps failing")
+        if outcome.aborted_reason is not None:
+            outcome.skipped_after_abort = skipped
         if outcome.budget_exhausted:
             logger.warning(
                 "scoring budget reached max_cost_usd=%s skipped=%d",
@@ -185,7 +214,12 @@ class Scorer:
     def _call(self, job: Job, user_prompt: str) -> LLMResponse:
         self._check_budget()
         logger.debug("scoring job_id=%s prompt_chars=%d", job.job_id, len(user_prompt))
-        response = self._provider.complete(SYSTEM_PROMPT, user_prompt, json_mode=True)
+        try:
+            response = self._provider.complete(SYSTEM_PROMPT, user_prompt, json_mode=True)
+        except Exception:  # counted, then handled by the caller
+            if self._tracker is not None:
+                self._tracker.record_failure()
+            raise
         self._account(response)
         return response
 
@@ -226,9 +260,19 @@ class Scorer:
         )
 
 
+def _should_abort(exc: Exception, errors_in_a_row: int) -> bool:
+    """True when more AI calls are pointless: a fatal error or too many failures in a row."""
+    if isinstance(exc, LLMError) and exc.fatal:
+        return True
+    return errors_in_a_row >= MAX_CONSECUTIVE_LLM_ERRORS
+
+
 def _failure_reason(exc: Exception) -> str:
-    """Short, single-line failure reason for reports and logs."""
-    message = " ".join(str(exc).split()) or "no details"
-    if not isinstance(exc, LLMError):
-        message = f"{type(exc).__name__}: {message}"
+    """Short, single-line failure reason for reports and logs: ``message (hint)``."""
+    if isinstance(exc, JobScoutError):
+        message = " ".join(exc.message.split()) or "no details"
+        if exc.hint:
+            message = f"{message} ({' '.join(exc.hint.split())})"
+    else:
+        message = f"{type(exc).__name__}: {' '.join(str(exc).split()) or 'no details'}"
     return message[:_MAX_FAILURE_CHARS]

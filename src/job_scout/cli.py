@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import re
 import traceback
 import webbrowser
 from collections.abc import Callable, Sequence
@@ -27,6 +28,7 @@ from job_scout.interfaces import (
     JobStatus,
     ProfileError,
     ProfilePaths,
+    RunStats,
     ScoredJob,
     Settings,
     Source,
@@ -35,7 +37,7 @@ from job_scout.interfaces import (
 )
 from job_scout.llm import get_provider
 from job_scout.llm.cost import UsageTracker
-from job_scout.logging_setup import register_settings_secrets, setup_logging
+from job_scout.logging_setup import redact, register_settings_secrets, setup_logging
 from job_scout.pipeline import PipelineResult, run_pipeline_detailed
 from job_scout.profile_loader import (
     init_profile,
@@ -60,6 +62,8 @@ _TOP_RESULTS = 5
 
 
 _state = {"verbose": False}
+_HINT_BREAK = re.compile(r"\s*\bHint:\s*", re.IGNORECASE)
+_MAX_HEALTH_CHARS = 140
 
 
 def _guarded(func: Callable[P, None]) -> Callable[P, None]:
@@ -98,18 +102,16 @@ ProfileOpt = Annotated[
 
 
 def _print_user_error(exc: JobScoutError) -> None:
-    typer.echo(f"Error: {exc.message}", err=True)
+    typer.echo(f"Error: {redact(exc.message)}", err=True)
     if exc.hint:
-        typer.echo(f"Hint: {exc.hint}", err=True)
+        typer.echo(f"Hint: {redact(exc.hint)}", err=True)
 
 
 def _print_unexpected_error(exc: Exception, *, verbose: bool) -> None:
-    typer.echo(
-        f"Unexpected error: {type(exc).__name__}: {exc} (re-run with -v for the full traceback)",
-        err=True,
-    )
+    detail = redact(f"{type(exc).__name__}: {exc}")
+    typer.echo(f"Unexpected error: {detail} (re-run with -v for the full traceback)", err=True)
     if verbose:
-        typer.echo(traceback.format_exc(), err=True)
+        typer.echo(redact(traceback.format_exc()), err=True)
 
 
 def _version_callback(value: bool) -> None:
@@ -225,12 +227,43 @@ def init(
 # --------------------------------------------------------------------------- run
 
 
+def _all_sources_failed(stats: RunStats) -> bool:
+    return bool(stats.sources) and not any(source.ok for source in stats.sources)
+
+
+def _all_scoring_failed(stats: RunStats) -> bool:
+    return stats.scoring_failures > 0 and stats.scored == 0
+
+
+def _digest_lines(stats: RunStats) -> list[str]:
+    """Lines about the digest; says "No new jobs" only when there really were none."""
+    if stats.scoring_failures:
+        reason = redact(stats.scoring_error or "no details")
+        lines = [f"{stats.scoring_failures} jobs could not be scored: {reason}"]
+        lines.append("They stay unseen and are retried on the next run.")
+        if stats.digest_unchanged:
+            lines.append(f"Previous digest kept as it was: {stats.digest_html}")
+        return lines
+    if _all_sources_failed(stats):
+        return ["No jobs could be fetched: every source failed."]
+    if stats.digest_unchanged and stats.new_jobs == 0:
+        return [f"No new jobs since the last run; latest digest unchanged: {stats.digest_html}"]
+    if stats.digest_unchanged:
+        return [
+            f"{stats.new_jobs} new jobs, but none needed scoring "
+            f"(all filtered out or already scored); latest digest unchanged: {stats.digest_html}"
+        ]
+    return []
+
+
 def _print_run_summary(result: PipelineResult, profile_name: str) -> None:
     stats = result.stats
     mode = " (dry run: nothing saved, fake AI scores)" if stats.dry_run else ""
     typer.echo(f"Run finished for profile '{profile_name}'{mode}")
     for source in stats.sources:
-        detail = f"{source.job_count} jobs" if source.ok else f"FAILED: {source.error}"
+        detail = (
+            f"{source.job_count} jobs" if source.ok else f"FAILED: {redact(source.error or '')}"
+        )
         typer.echo(f"  source {source.name}: {detail}")
     typer.echo(
         f"  fetched {stats.fetched} | new {stats.new_jobs} | filtered out {stats.filtered_out} "
@@ -239,9 +272,10 @@ def _print_run_summary(result: PipelineResult, profile_name: str) -> None:
     )
     if stats.new_jobs == 0 and stats.fetched:
         typer.echo("  No new jobs since the last run: 0 AI calls made.")
-    if stats.digest_unchanged:
-        typer.echo(f"No new jobs since the last run; latest digest unchanged: {stats.digest_html}")
-    else:
+    notes = _digest_lines(stats)
+    for line in notes:
+        typer.echo(line, err=_all_scoring_failed(stats))
+    if not stats.digest_unchanged and stats.digest_html and not _all_scoring_failed(stats):
         _print_top(result.entries)
         typer.echo(f"Digest: {stats.digest_html}")
         typer.echo(f"        {stats.digest_md}")
@@ -285,6 +319,8 @@ def run(
         loaded, settings, dry_run=dry_run, source_names=_flatten(sources), limit=limit
     )
     _print_run_summary(result, profile)
+    if _all_scoring_failed(result.stats) or _all_sources_failed(result.stats):
+        raise typer.Exit(1)
 
 
 def _settings_for_run(paths: ProfilePaths, *, dry_run: bool) -> Settings:
@@ -294,7 +330,7 @@ def _settings_for_run(paths: ProfilePaths, *, dry_run: bool) -> Settings:
     except JobScoutError as exc:
         if not dry_run:
             raise
-        typer.echo(f"Note: settings ignored in dry run ({exc.message})", err=True)
+        typer.echo(f"Note: settings ignored in dry run ({redact(exc.message)})", err=True)
         return Settings()
 
 
@@ -450,13 +486,15 @@ def _source_state(source: Source, enabled_for: dict[str, bool] | None) -> str:
     return "on" if enabled else "off"
 
 
-def _quiet_health(found: Sequence[Source]) -> list[SourceHealth]:
+def _quiet_health(
+    found: Sequence[Source], *, include_off: bool, enabled: dict[str, bool] | None
+) -> list[SourceHealth]:
     """Run the health checks; the table below shows failures, so mute duplicate warnings."""
     registry_log = logging.getLogger("job_scout.sources.registry")
     previous = registry_log.level
     registry_log.setLevel(logging.ERROR)
     try:
-        return check_health(found)
+        return check_health(found, include_off=include_off, enabled=enabled)
     finally:
         registry_log.setLevel(previous)
 
@@ -464,13 +502,16 @@ def _quiet_health(found: Sequence[Source]) -> list[SourceHealth]:
 def _health_text(health: SourceHealth | None) -> str:
     if health is None:
         return "-"
+    message = _HINT_BREAK.sub(" - hint: ", " ".join(health.message.split()))
+    if health.status is HealthStatus.DISABLED:
+        return message or "off"
     marker = {
         HealthStatus.OK: "ok",
         HealthStatus.DEGRADED: "degraded",
         HealthStatus.FAILING: "FAILING",
         HealthStatus.DISABLED: "disabled",
     }[health.status]
-    return f"{marker}: {health.message}" if health.message else marker
+    return f"{marker}: {_fit(message, _MAX_HEALTH_CHARS)}" if message else marker
 
 
 @app.command()
@@ -479,8 +520,14 @@ def sources(
     ctx: typer.Context,
     profile: ProfileOpt = None,
     no_check: Annotated[bool, typer.Option("--no-check", help="Skip live health checks.")] = False,
+    all_sources: Annotated[
+        bool,
+        typer.Option(
+            "--all", help="Also contact sources that are switched off (they are skipped otherwise)."
+        ),
+    ] = False,
 ) -> None:
-    """List job sources and their health."""
+    """List job sources and their health (sources that are off are not contacted)."""
     found = discover_sources()
     enabled_for: dict[str, bool] | None = None
     if profile is not None:
@@ -488,7 +535,12 @@ def sources(
         loaded_profile = load_profile_yaml(paths.root, profile)
         enabled_for = {name: is_enabled(src, loaded_profile) for name, src in found.items()}
     typer.echo("Checking sources..." if not no_check else "Sources:")
-    health = {} if no_check else {h.name: h for h in _quiet_health(list(found.values()))}
+    checked = (
+        []
+        if no_check
+        else _quiet_health(list(found.values()), include_off=all_sources, enabled=enabled_for)
+    )
+    health = {h.name: h for h in checked}
     for name, source in found.items():
         typer.echo(f"{name:<15} {_source_state(source, enabled_for):<4} {source.description}")
         if source.disabled_reason and not source.enabled_by_default:

@@ -143,11 +143,29 @@ def _check_profiles_root(profiles_root: Path) -> DoctorCheck:
     return DoctorCheck("profiles folder", "ok", str(profiles_root))
 
 
+def _is_example_cv(paths: ProfilePaths, name: str) -> bool:
+    """True when ``cv.md`` is byte-identical to the example profile's (and this is not it)."""
+    example = paths.root.parent / EXAMPLE_PROFILE / "cv.md"
+    if name == EXAMPLE_PROFILE or not example.is_file():
+        return False
+    try:
+        return paths.cv.read_bytes() == example.read_bytes()
+    except OSError:
+        return False
+
+
 def _check_cv(paths: ProfilePaths, label: str) -> DoctorCheck:
     try:
         text = read_cv(paths.cv)
     except ProfileError as exc:
         return DoctorCheck(f"{label}: cv.md", "fail", _one_line(exc))
+    if _is_example_cv(paths, label):
+        return DoctorCheck(
+            f"{label}: cv.md",
+            "warn",
+            f"this is still the example CV ({len(text.split())} words). Fix: paste your own "
+            f"CV into {paths.cv}.",
+        )
     return DoctorCheck(f"{label}: cv.md", "ok", f"{len(text.split())} words")
 
 

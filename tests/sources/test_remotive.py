@@ -152,20 +152,14 @@ def test_fetch_garbled_payload_raises_source_error_only() -> None:
         source.fetch(_profile(["python"]), 10)
 
 
-def test_health_check_ok(payload: dict[str, Any]) -> None:
-    source = RemotiveSource(http=_client(lambda _: httpx.Response(200, json=payload)))
-    health = source.health_check()
+def test_health_check_makes_no_request() -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(500)
+
+    health = RemotiveSource(http=_client(handler)).health_check()
     assert health.status is HealthStatus.OK
-    assert health.sample_count and health.sample_count > 0
-
-
-def test_health_check_failing_on_server_error() -> None:
-    source = RemotiveSource(http=_client(lambda _: httpx.Response(500)))
-    health = source.health_check()
-    assert health.status is HealthStatus.FAILING
-    assert health.message
-
-
-def test_health_check_failing_on_forbidden() -> None:
-    source = RemotiveSource(http=_client(lambda _: httpx.Response(403)))
-    assert source.health_check().status is HealthStatus.FAILING
+    assert "not checked" in health.message
+    assert calls == []  # Remotive's daily request allowance is for real runs

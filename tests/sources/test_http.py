@@ -92,17 +92,31 @@ def test_gives_up_after_max_retries() -> None:
     assert len(sleeps) == 2
 
 
-def test_retry_after_seconds_is_honoured_and_capped() -> None:
+def test_retry_after_seconds_is_honoured() -> None:
     responses = iter(
         [
             httpx.Response(429, headers={"Retry-After": "7"}),
-            httpx.Response(429, headers={"Retry-After": "999"}),
+            httpx.Response(429, headers={"Retry-After": "30"}),
             httpx.Response(200),
         ]
     )
     client, sleeps = make_client(lambda r: next(responses), min_interval_s=0)
     client.get("https://api.example.com/x")
     assert sleeps == [7.0, 30.0]
+
+
+def test_retry_after_above_the_cap_gives_up_instead_of_retrying_sooner() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429, headers={"Retry-After": "999"})
+
+    client, sleeps = make_client(handler, min_interval_s=0)
+    with pytest.raises(SourceError, match=r"asked to wait 999s .*giving up"):
+        client.get("https://api.example.com/x")
+    assert len(calls) == 1
+    assert sleeps == []
 
 
 def test_retry_after_http_date_and_garbage() -> None:
@@ -203,17 +217,62 @@ def test_robots_is_cached_per_host() -> None:
     assert paths.count("/robots.txt") == 1
 
 
-@pytest.mark.parametrize("status", [404, 500])
-def test_robots_error_status_means_allowed(status: int) -> None:
+@pytest.mark.parametrize("status", [401, 403, 404, 410])
+def test_robots_4xx_means_allowed(status: int) -> None:
     handler, _ = robots_handler(lambda r: httpx.Response(status))
     client, _ = make_client(handler, respect_robots=True, min_interval_s=0)
     assert client.allowed_by_robots("https://api.example.com/anything") is True
 
 
-def test_robots_unreachable_means_allowed() -> None:
+@pytest.mark.parametrize("status", [500, 502, 503])
+def test_robots_5xx_means_disallowed_for_this_run(status: int) -> None:
+    handler, paths = robots_handler(lambda r: httpx.Response(status))
+    client, _ = make_client(handler, respect_robots=True, min_interval_s=0)
+    assert client.allowed_by_robots("https://api.example.com/anything") is False
+    with pytest.raises(SourceError, match=r"blocked by robots\.txt"):
+        client.get("https://api.example.com/a")
+    assert paths == ["/robots.txt"]  # asked once, remembered for the run
+
+
+def test_robots_unreachable_means_disallowed() -> None:
     def robots(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down", request=request)
 
-    handler, _ = robots_handler(robots)
+    handler, paths = robots_handler(robots)
     client, _ = make_client(handler, respect_robots=True, min_interval_s=0)
-    assert client.get_text("https://api.example.com/a") == "page"
+    with pytest.raises(SourceError, match=r"blocked by robots\.txt"):
+        client.get_text("https://api.example.com/a")
+    assert paths == ["/robots.txt"]
+
+
+def test_redirect_target_is_checked_against_robots() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.example.com" and request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        if request.url.host == "other.example.com" and request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+        if request.url.host == "api.example.com":
+            return httpx.Response(302, headers={"Location": "https://other.example.com/x"})
+        return httpx.Response(200, text="should not be fetched")
+
+    client, _ = make_client(handler, respect_robots=True, min_interval_s=0)
+    with pytest.raises(SourceError, match=r"blocked by robots\.txt after a redirect"):
+        client.get("https://api.example.com/start")
+
+
+def test_allowed_redirects_are_followed_and_limited() -> None:
+    hops = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/loop":
+            hops["n"] += 1
+            return httpx.Response(302, headers={"Location": "/loop"})
+        if request.url.path == "/old":
+            return httpx.Response(301, headers={"Location": "/new"})
+        return httpx.Response(200, text="new page")
+
+    client, _ = make_client(handler, min_interval_s=0)
+    assert client.get_text("https://api.example.com/old") == "new page"
+    with pytest.raises(SourceError, match="too many redirects"):
+        client.get("https://api.example.com/loop")
+    assert hops["n"] == 6  # the first request plus five followed hops

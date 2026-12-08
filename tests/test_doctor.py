@@ -43,7 +43,7 @@ def _make_profile(root: Path, name: str = "amy") -> Path:
 
 
 def test_healthy_setup_has_no_failures(root: Path) -> None:
-    _make_profile(root)
+    (_make_profile(root) / "cv.md").write_text("My own CV. Python, SQL.\n", encoding="utf-8")
     checks = run_doctor(root, "amy", check_network=False)
     assert not [c for c in checks if c.status == "fail"], checks
     by_name = _by_name(checks)
@@ -55,6 +55,16 @@ def test_healthy_setup_has_no_failures(root: Path) -> None:
     assert "demo mode" in by_name["amy: AI provider"].message
     assert by_name["amy: .env"].status == "warn"
     assert "network" not in by_name
+
+
+def test_example_cv_copy_is_a_warning_but_the_example_itself_is_not(root: Path) -> None:
+    _make_profile(root)
+    checks = _by_name(run_doctor(root, check_network=False))
+    assert checks["amy: cv.md"].status == "warn"
+    assert "still the example CV" in checks["amy: cv.md"].message
+    assert "paste your own" in checks["amy: cv.md"].message
+    example = _by_name(run_doctor(root, "_example", check_network=False))
+    assert example["_example: cv.md"].status == "ok"
 
 
 def test_all_profiles_are_checked_when_none_is_named(root: Path) -> None:

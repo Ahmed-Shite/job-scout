@@ -20,6 +20,7 @@ from job_scout.interfaces import (
     Job,
     JobScoutError,
     Profile,
+    Settings,
     SourceHealth,
 )
 from job_scout.sources.registry import discover_sources
@@ -552,3 +553,67 @@ def test_doctor_runs_the_network_check(root: Path, monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr("job_scout.doctor._probe_network", lambda url, timeout_s: 200)
     result = invoke(root, "doctor")
     assert "internet reachable" in result.output
+
+
+# ------------------------------------------------------------ AI failure handling
+
+
+class _DeadProvider:
+    """A provider whose key is always rejected."""
+
+    name = "dead"
+    model = "dead/model"
+    calls = 0
+
+    def complete(self, system: str, user: str, *, json_mode: bool = False) -> Any:
+        from job_scout.interfaces import LLMError
+
+        type(self).calls += 1
+        raise LLMError(
+            "The AI provider rejected sk-live-ABCDEFGH12345678.", hint="Check key", fatal=True
+        )
+
+
+def test_run_exits_non_zero_when_the_ai_provider_fails(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _DeadProvider.calls = 0
+    monkeypatch.setattr("job_scout.pipeline.get_provider", lambda settings: _DeadProvider())
+    monkeypatch.setattr(cli, "_settings_for_run", lambda paths, *, dry_run: Settings())
+    result = invoke(root, "run", "--profile", "_example")
+    assert result.exit_code == 1, result.output
+    assert _DeadProvider.calls == 1
+    assert "could not be scored: The AI provider rejected ***. (Check key)" in result.output
+    assert "sk-live" not in result.output
+    assert "No new jobs" not in result.output
+    assert "1 calls (1 failed)" in result.output
+
+
+def test_unexpected_error_is_redacted(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("connection refused for key sk-live-ABCDEFGH12345678")
+
+    monkeypatch.setattr(cli, "run_pipeline_detailed", boom)
+    result = invoke(root, "-v", "run", "--profile", "_example")
+    assert result.exit_code == 1
+    assert "sk-live" not in result.output
+    assert "***" in result.output
+
+
+def test_run_exits_non_zero_when_every_source_fails(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from job_scout.interfaces import RunStats, SourceRunResult
+    from job_scout.pipeline import PipelineResult
+
+    stats = RunStats(
+        profile="_example",
+        sources=[SourceRunResult(name="demo", ok=False, error="down", job_count=0)],
+    )
+    monkeypatch.setattr(
+        cli, "run_pipeline_detailed", lambda *a, **k: PipelineResult(stats, [], "AI usage")
+    )
+    result = invoke(root, "run", "--profile", "_example")
+    assert result.exit_code == 1
+    assert "every source failed" in result.output
+    assert "No new jobs" not in result.output

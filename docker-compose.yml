@@ -1,0 +1,11 @@
+# Usage:
+#   docker compose run --rm job-scout run --profile _example --dry-run
+#   docker compose run --rm job-scout run --profile alice
+services:
+  job-scout:
+    build: .
+    image: job-scout:latest
+    working_dir: /app
+    volumes:
+      # Your private profiles (CV, profile.yaml, .env, databases, reports).
+      - ./profiles:/app/profiles

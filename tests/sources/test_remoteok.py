@@ -145,3 +145,9 @@ def test_health_check_degraded_when_feed_empty() -> None:
 def test_health_check_failing_on_server_error() -> None:
     source = RemoteOKSource(http=_client(lambda _: httpx.Response(503)))
     assert source.health_check().status is HealthStatus.FAILING
+
+
+def test_apply_url_is_kept_when_the_feed_gives_one(payload: list[dict[str, Any]]) -> None:
+    jobs = parse(payload)
+    assert all(j.apply_url and j.apply_url.lower().startswith("http") for j in jobs)
+    assert parse([payload[0], {**payload[1], "apply_url": ""}])[0].apply_url is None

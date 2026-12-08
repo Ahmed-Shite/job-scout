@@ -80,6 +80,7 @@ def rows_to_jobs(rows: Iterable[Mapping[str, Any]]) -> list[Job]:
                     remote_type=RemoteType.REMOTE if remote else RemoteType.UNKNOWN,
                     description=_clean(row.get("description")) or "",
                     url=url,
+                    apply_url=_clean(row.get("job_url_direct")),
                     source="jobspy",
                     source_job_id=str(_clean(row.get("id")) or "") or None,
                     posted_at=_posted_at(row.get("date_posted")),

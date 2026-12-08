@@ -74,6 +74,29 @@ class TestOpening:
         row = storage._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
         assert row["value"] == str(SCHEMA_VERSION)
 
+    def test_apply_url_is_stored_in_its_own_column(self, make_job: MakeJob) -> None:
+        job = make_job(apply_url="https://boards.greenhouse.io/acme/jobs/1")
+        with SQLiteStorage(":memory:") as db:
+            db.upsert_jobs([job])
+            row = db._conn.execute("SELECT apply_url FROM jobs").fetchone()
+            assert row["apply_url"] == "https://boards.greenhouse.io/acme/jobs/1"
+            assert db.get_job(job.job_id) == job
+
+    def test_version_1_database_is_migrated(self, tmp_path: Path, make_job: MakeJob) -> None:
+        path = tmp_path / "old.db"
+        job = make_job()
+        with SQLiteStorage(path) as db:
+            db.upsert_jobs([job])
+            db._conn.execute("ALTER TABLE jobs DROP COLUMN apply_url")
+            db._conn.execute("UPDATE meta SET value='1' WHERE key='schema_version'")
+            db._conn.commit()
+        with SQLiteStorage(path) as db:
+            columns = {r["name"] for r in db._conn.execute("PRAGMA table_info(jobs)")}
+            assert "apply_url" in columns
+            version = db._conn.execute("SELECT value FROM meta WHERE key='schema_version'")
+            assert version.fetchone()["value"] == str(SCHEMA_VERSION)
+            assert db.get_job(job.job_id) == job  # existing rows survive
+
     def test_reopening_is_idempotent(self, tmp_path: Path) -> None:
         path = tmp_path / "jobs.db"
         SQLiteStorage(path).close()
@@ -171,7 +194,7 @@ class TestResolveJobId:
         storage._conn.execute(
             "INSERT INTO jobs SELECT ?, canonical_url, fuzzy_key, content_hash, source, title, "
             "company, location, country, remote_type, posted_at, first_seen_at, last_seen_at, "
-            "data FROM jobs WHERE job_id = ?",
+            "data, apply_url FROM jobs WHERE job_id = ?",
             (first[:4] + "ffffffffffff", first),
         )
         with pytest.raises(JobNotFoundError, match="more than one"):

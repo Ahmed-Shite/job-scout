@@ -27,7 +27,7 @@ from job_scout.interfaces import (
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION: int = 1
+SCHEMA_VERSION: int = 2
 
 _CHUNK = 500
 _MIN_PREFIX_CHARS = 4
@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     posted_at     TEXT,
     first_seen_at TEXT NOT NULL,
     last_seen_at  TEXT NOT NULL,
-    data          TEXT NOT NULL
+    data          TEXT NOT NULL,
+    apply_url     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_fuzzy_key  ON jobs(fuzzy_key);
 CREATE INDEX IF NOT EXISTS idx_jobs_first_seen ON jobs(first_seen_at);
@@ -103,8 +104,9 @@ CREATE INDEX IF NOT EXISTS idx_status_status ON status(status);
 
 _UPSERT_JOB = """
 INSERT INTO jobs (job_id, canonical_url, fuzzy_key, content_hash, source, title, company,
-                  location, country, remote_type, posted_at, first_seen_at, last_seen_at, data)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  location, country, remote_type, posted_at, first_seen_at, last_seen_at, data,
+                  apply_url)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(job_id) DO UPDATE SET
     canonical_url = excluded.canonical_url,
     fuzzy_key     = excluded.fuzzy_key,
@@ -117,7 +119,8 @@ ON CONFLICT(job_id) DO UPDATE SET
     remote_type   = excluded.remote_type,
     posted_at     = excluded.posted_at,
     last_seen_at  = excluded.last_seen_at,
-    data          = excluded.data
+    data          = excluded.data,
+    apply_url     = excluded.apply_url
 """
 
 _UPSERT_SCORE = """
@@ -231,10 +234,17 @@ class SQLiteStorage:
                     f"({SCHEMA_VERSION}).",
                     hint="upgrade job-scout",
                 )
-            # Future migrations: run them here, in order, then store the new version.
+            self._migrate(version)
             self._conn.execute(
                 "UPDATE meta SET value = ? WHERE key = 'schema_version'", (str(SCHEMA_VERSION),)
             )
+
+    def _migrate(self, from_version: int) -> None:
+        """Bring an older database up to ``SCHEMA_VERSION`` (run inside the open transaction)."""
+        if from_version < 2:  # v2: jobs.apply_url (direct application link)
+            columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(jobs)")}
+            if "apply_url" not in columns:
+                self._conn.execute("ALTER TABLE jobs ADD COLUMN apply_url TEXT")
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
@@ -279,6 +289,7 @@ class SQLiteStorage:
             now,
             now,
             job.model_dump_json(),
+            job.apply_url,
         )
 
     # ------------------------------------------------------------------ #

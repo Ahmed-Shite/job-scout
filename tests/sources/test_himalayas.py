@@ -164,3 +164,10 @@ def test_health_failing_on_server_error() -> None:
     health = _source(_handler("boom", status=500)).health_check()
     assert health.status is HealthStatus.FAILING
     assert health.message
+
+
+def test_application_link_becomes_apply_url(payload: dict[str, Any]) -> None:
+    jobs = parse(payload)
+    expected = {str(i["applicationLink"]) for i in payload["jobs"] if i.get("applicationLink")}
+    assert expected
+    assert {j.apply_url for j in jobs if j.apply_url} == expected

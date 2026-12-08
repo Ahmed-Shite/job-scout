@@ -51,6 +51,7 @@ __all__ = [
     "TIER_STRETCH_MIN",
     "TIER_STRONG_MIN",
     "TRACKING_QUERY_PARAMS",
+    "ApplyError",
     "CacheKey",
     "ConfigError",
     "ContractType",
@@ -69,6 +70,7 @@ __all__ = [
     "LoadedProfile",
     "NotifyConfig",
     "NotifyError",
+    "PdfRenderError",
     "PrerankedJob",
     "Profile",
     "ProfileError",
@@ -413,6 +415,7 @@ class Job(BaseModel):
     country: str | None = None  # ISO 3166-1 alpha-2, upper-case, e.g. "MA"
     description: str = ""  # plain text (HTML already stripped by the source)
     url: str  # absolute http(s) URL of the posting
+    apply_url: str | None = None  # direct application link, when the source provides one
     source: str = Field(min_length=1)  # Source.name that produced it
     source_job_id: str | None = None  # the site's own id, if any
     posted_at: datetime | None = None
@@ -432,6 +435,14 @@ class Job(BaseModel):
         if not value.lower().startswith(("http://", "https://")):
             raise ValueError("url must be an absolute http(s) URL")
         return value
+
+    @field_validator("apply_url", mode="before")
+    @classmethod
+    def _coerce_apply_url(cls, value: object) -> str | None:
+        if not isinstance(value, str):
+            return None
+        value = value.strip()
+        return value if value.lower().startswith(("http://", "https://")) else None
 
     @field_validator("country", mode="before")
     @classmethod
@@ -698,6 +709,8 @@ class ProfilePaths(BaseModel):
     db: Path  # profiles/<name>/data/jobs.db
     llm_cache_db: Path  # profiles/<name>/data/llm_cache.db
     reports_dir: Path  # profiles/<name>/reports/
+    answers: Path  # profiles/<name>/answers.yaml (private; used by `job-scout apply`)
+    browser_dir: Path  # profiles/<name>/data/browser/ (persistent browser profile)
 
     @classmethod
     def for_root(cls, root: Path) -> ProfilePaths:
@@ -711,6 +724,8 @@ class ProfilePaths(BaseModel):
             db=data / "jobs.db",
             llm_cache_db=data / "llm_cache.db",
             reports_dir=root / "reports",
+            answers=root / "answers.yaml",
+            browser_dir=data / "browser",
         )
 
 
@@ -1071,6 +1086,14 @@ class JobScoutError(Exception):
 
 class ProfileError(JobScoutError):
     """Profile missing, invalid YAML, schema violation, missing or empty cv.md."""
+
+
+class ApplyError(JobScoutError):
+    """The apply assistant cannot continue (missing extra, bad answers.yaml, no browser)."""
+
+
+class PdfRenderError(JobScoutError):
+    """A PDF could not be produced (the optional browser is missing or failed)."""
 
 
 class ConfigError(JobScoutError):

@@ -45,6 +45,7 @@ def _to_job(item: dict[str, Any]) -> Job:
         country=infer_country(location),
         description=html_to_text(str(item.get("description") or "")),
         url=item["url"],
+        apply_url=item.get("apply_url"),
         source=SOURCE_NAME,
         source_job_id=str(item["id"]) if item.get("id") is not None else None,
         posted_at=parse_datetime(item.get("epoch") or item.get("date")),

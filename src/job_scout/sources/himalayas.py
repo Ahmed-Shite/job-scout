@@ -67,6 +67,7 @@ def _to_job(item: dict[str, Any]) -> Job:
         country=infer_country(restrictions[0]) if len(restrictions) == 1 else None,
         description=description,
         url=str(item["guid"]),  # the posting page; applicationLink carries tracking params
+        apply_url=item.get("applicationLink"),
         source="himalayas",
         posted_at=parse_datetime(item.get("pubDate")),
         contract_type=infer_contract_type(str(item.get("employmentType") or "")),

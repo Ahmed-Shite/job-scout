@@ -265,3 +265,10 @@ def test_health_check_ok_degraded_and_failing(monkeypatch: pytest.MonkeyPatch) -
 
     install_fake(monkeypatch, boom)
     assert SOURCE.health_check().status is HealthStatus.FAILING
+
+
+def test_direct_job_url_becomes_apply_url(rows: list[dict[str, Any]]) -> None:
+    jobs = rows_to_jobs(rows)
+    direct = {str(r["job_url_direct"]) for r in rows if isinstance(r.get("job_url_direct"), str)}
+    assert direct
+    assert {j.apply_url for j in jobs if j.apply_url} == direct

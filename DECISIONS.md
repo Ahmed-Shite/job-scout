@@ -37,3 +37,4 @@ One line per decision: what was decided and why.
 - `run` exits 1 when every AI call failed or every source failed. Why: cron and scripts must be able to see that nothing useful happened.
 - A robots.txt that cannot be read (5xx or network error) means the site is disallowed for that run; 4xx means allowed. Why: that is what RFC 9309 says.
 - `tenacity` is a direct dependency. Why: LiteLLM needs it for retries with real providers.
+- The HTTP user agent names the tool but carries no repository URL or contact. Why: the repo is private and no personal identifier should be sent to job sites.

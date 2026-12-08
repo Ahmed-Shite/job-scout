@@ -424,7 +424,7 @@ ordered by source name.
 
 ### 4.4 `HttpClient` behaviour (`sources/_http.py`)
 
-* `USER_AGENT = f"job-scout/{__version__} (+https://github.com/job-scout/job-scout; personal job search, respects robots.txt)"`. No personal data.
+* `USER_AGENT = f"job-scout/{__version__} (open-source personal job search; respects robots.txt)"`. No personal data.
 * One `httpx.Client(timeout=timeout_s, follow_redirects=False, headers={"User-Agent": USER_AGENT})` per instance; `transport` is injected in tests (`httpx.MockTransport`). Redirects are followed by the client itself (up to `MAX_REDIRECTS`) and every hop is robots-checked.
 * Rate limit: at least `min_interval_s` between two requests to the same host from one client (uses the injected `sleep`).
 * robots.txt: when `respect_robots`, fetch `<scheme>://<host>/robots.txt` once per host (cached), parse with `urllib.robotparser`. RFC 9309: a 4xx robots.txt = no rules (allowed); a 5xx answer or a network error = unreachable, so the whole site is treated as disallowed for that run. Disallowed URL -> `SourceError("blocked by robots.txt: <path>")` without requesting it.

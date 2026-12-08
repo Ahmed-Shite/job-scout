@@ -14,7 +14,7 @@ and the architecture document must be fixed in the same pull request.
 Requirements: git and [uv](https://docs.astral.sh/uv/) (it installs Python 3.11+ for you).
 
 ```bash
-git clone https://github.com/job-scout/job-scout.git
+git clone https://github.com/Ahmed-Shite/job-scout.git
 cd job-scout
 uv sync                      # installs the project and dev tools
 uv sync --extra jobspy       # optional: also install the third-party jobspy source

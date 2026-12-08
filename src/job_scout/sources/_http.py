@@ -23,10 +23,7 @@ from job_scout.interfaces import SourceError
 
 logger = logging.getLogger(__name__)
 
-USER_AGENT: str = (
-    f"job-scout/{__version__} "
-    "(+https://github.com/job-scout/job-scout; personal job search, respects robots.txt)"
-)
+USER_AGENT: str = f"job-scout/{__version__} (open-source personal job search; respects robots.txt)"
 RETRY_STATUSES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 MAX_DELAY_S = 30.0
 MAX_REDIRECTS = 5

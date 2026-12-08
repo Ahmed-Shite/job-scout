@@ -38,7 +38,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 1. Get the code and install it:
 
    ```bash
-   git clone https://github.com/job-scout/job-scout.git
+   git clone https://github.com/Ahmed-Shite/job-scout.git
    cd job-scout
    uv sync
    ```
@@ -148,7 +148,7 @@ Id `adac2d48`. Shortlist: `job-scout mark adac2d48 shortlisted --profile _exampl
 (more jobs follow in the real digest)
 ```
 
-<!-- DIGEST_SCREENSHOT -->
+![Sample digest: jobs ranked by score, grouped into strong, good and stretch matches](docs/digest-sample.png)
 
 ## Command reference
 

@@ -5,4 +5,4 @@
 - [x] Phase 3: Integration (all branches merged; pipeline runs end to end offline and live)
 - [x] Phase 4: Hardening (fixtures for every source, coverage above target, clean user errors)
 - [x] Phase 5: Independent review
-- [ ] Phase 6: Final verification
+- [x] Phase 6: Final verification

@@ -38,3 +38,4 @@ One line per decision: what was decided and why.
 - A robots.txt that cannot be read (5xx or network error) means the site is disallowed for that run; 4xx means allowed. Why: that is what RFC 9309 says.
 - `tenacity` is a direct dependency. Why: LiteLLM needs it for retries with real providers.
 - The HTTP user agent names the tool but carries no repository URL or contact. Why: the repo is private and no personal identifier should be sent to job sites.
+- Added `remote_from` (profile) with a parser for who a remote job is open to (`normalize.remote_regions`) and a hard-filter rule; a restricted location field wins over the description, a restricted description may override a worldwide location, and `countries` also counts as acceptable for remote jobs. Why: the owners want remote jobs they can do from Morocco, and "remote" ads are often limited to a country or region.

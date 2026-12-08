@@ -154,6 +154,23 @@ Score 65 to 79. Solid fit with some gaps.
 
 ![Sample digest: jobs ranked by score, grouped into strong, good and stretch matches](docs/digest-sample.png)
 
+## Remote jobs you can do from your country
+
+Many "remote" ads are limited to a place ("US only", "Americas", "must be based in
+the UK", "EU work permit required"). Set `remote_from` in `profile.yaml` to the
+country you work from (ISO code, for example `MA` for Morocco) and job-scout:
+
+- drops remote jobs whose location field or description limits them to places that
+  exclude your country (worldwide jobs and regions that contain it, such as EMEA or
+  Africa for Morocco, stay);
+- tells the AI, which caps a closed remote job at 30 and flags unclear eligibility
+  or a far-away required timezone;
+- shows a small chip on each remote card: "Open worldwide", "Open to EMEA",
+  "Limited to United States" or "Region unclear".
+
+Missing information never removes a job. Leave `remote_from` out to switch this off.
+`job-scout doctor` warns when you want remote jobs but have not set it.
+
 ## Command reference
 
 Every command takes `--profile NAME` (or `-p NAME`) when it works on one
@@ -282,6 +299,10 @@ again costs nothing for jobs already scored (as long as your CV and AI-related
 preferences have not changed). `mock` and `ollama` are free.
 Cloud providers bill you directly. Set `JOB_SCOUT_MAX_COST_USD` to stop a run
 at a spending limit.
+
+**Why does a remote job say "Region unclear"?**
+The ad (and the job board's location field) did not say where candidates may live,
+so job-scout keeps it instead of guessing. Check the posting before you apply.
 
 **Is scraping allowed? Is it polite?**
 job-scout reads public job pages and public APIs only. It checks `robots.txt`

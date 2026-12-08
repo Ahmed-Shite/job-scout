@@ -36,7 +36,7 @@ automated clients. Every source must be listed (disabled) in
 3. Dedupe: by URL id and by a fuzzy company/title/city key. Seen jobs are skipped.
    The fuzzy key is skipped for unknown or placeholder companies, and across runs it
    only matches jobs first seen in the last 30 days (URL-id matching has no limit).
-4. Hard filter: rules only, no AI. Missing data never removes a job.
+4. Hard filter: rules only, no AI. Missing data never removes a job. With `remote_from` set, remote jobs limited to places that exclude it are dropped (`normalize.remote_regions`, `regions.py`).
 5. Pre-rank: weighted keyword overlap. Keeps the top K (default 40).
 6. AI score: cached, one retry on bad JSON, optional per-run budget. Scoring stops
    after a fatal AI error (rejected key, unknown model) or 3 errors in a row; jobs not
@@ -60,6 +60,7 @@ Stages never call each other.
 | `src/job_scout/sources/_http.py` | The HTTP client every first-party source must use (`jobspy` is the one exception) |
 | `src/job_scout/sources/<name>.py` | One module per source, exposes `SOURCE` |
 | `src/job_scout/filters.py`, `prerank.py`, `dedupe.py` | Free stages |
+| `src/job_scout/regions.py` | Region membership table for remote eligibility (data only) |
 | `src/job_scout/scoring/` | Prompts, JSON parsing, scoring loop |
 | `src/job_scout/llm/` | Provider factory, LiteLLM, mock, cache, cost |
 | `src/job_scout/storage.py` | SQLite storage for jobs, scores and status |

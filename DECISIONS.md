@@ -30,3 +30,4 @@ One line per decision: what was decided and why.
 - `init` copies `profiles/_example/`. Why: single source of truth for the template.
 - SMTP module is `notify/email_smtp.py`. Why: avoid shadowing the stdlib `email` package.
 - Scoring prompt wraps CV, preferences and job in tags and treats them as data; a dealbreaker caps the score at 30. Why: defence against prompt injection in job ads.
+- Default Gemini model is `gemini/gemini-2.5-flash`. Why: LiteLLM no longer prices 2.0-flash, which would disable cost tracking.

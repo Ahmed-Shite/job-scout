@@ -67,8 +67,9 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 
    - Paste your CV into `profiles/yourname/cv.md`.
    - Edit `profiles/yourname/profile.yaml`: your job titles, skills, places and
-     limits. In your copy, switch the demo source off and the live sources you
-     want on. The example turns live sources off so it runs offline.
+     limits. `init` already switched the demo source off and the working live
+     sources on (see "Supported job sources"). The example profile keeps them
+     off so it runs offline.
    - Choose an AI in `profiles/yourname/.env`, for example
      `JOB_SCOUT_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=` followed by your key.
      Skip this step if you only want to try the tool with the free `mock` AI.
@@ -99,35 +100,52 @@ job-scout run --profile _example
 ## What the digest looks like
 
 The digest is a page (and a Markdown copy) with the best jobs grouped by
-strength. The jobs and scores below are made up for illustration. Your real
-digest shows the same kinds of details.
+strength. Below is the start of the real Markdown digest that
+`job-scout run --profile _example` writes (offline demo jobs, fake `mock` scores).
+Every card names its source, which some job boards require.
 
 ```markdown
-# job-scout digest: yourname (2026-12-08 09:14 UTC)
+# job-scout digest for \_example
 
-> AI assessment, verify before applying.
-> Provider: anthropic (claude-haiku-4-5). Fetched 25, new 9, scored 3, cost $0.01.
+2026-12-08 18:26 UTC | fetched 26 | new 26 | scored 14 | shown 12
 
-## Strong (80+)
+AI: mock / mock/deterministic, 29,832 tokens, $0.0000
 
-### Backend Engineer, Python (Acme Data Labs), Paris
-- Score 84 | hybrid | source: remotive | posted 2026-12-05
-- Fit: Strong Python and PostgreSQL match, plus the Docker and REST API work
-  the role asks for. Seniority fits five years of experience.
-- Matched: Python, PostgreSQL, Docker, REST APIs
-- Missing: Kafka
-- Red flags: none
-- ID `3f9a1c2e` (copy it into `job-scout mark` or `job-scout tailor`)
+> AI assessment, verify before applying. Scores are a guide, not a verdict.
 
-## Good (65-79)
+## Strong matches (2)
 
-### Data Engineer (Medina Cloud Co.), Casablanca
-- Score 71 | onsite | source: arbeitnow | posted 2026-12-03
-- Fit: Good data pipeline background. The job expects Airflow, which is not on your CV.
-- Matched: Python, PostgreSQL
-- Missing: Airflow
-- Red flags: salary not stated
-- ID `b07d44aa`
+Score 80 and above. Worth applying to soon.
+
+### 92 - [Senior Backend Engineer (Python)](https://jobs.example.com/lumenfield-systems/001)
+
+- Company: Lumenfield Systems
+- Location: Paris, France (Hybrid)
+- Salary: EUR 65,000 - 85,000 / year
+- Source: Demo, posted 2026-12-06
+- Seniority: Level unclear
+
+This is a mock score based on keyword overlap between your skills and the posting. Switch to a real AI provider for a genuine assessment.
+
+Matched skills: Python, PostgreSQL, Docker, REST APIs, FastAPI, AWS
+
+Id `94c43b8a`. Shortlist: `job-scout mark 94c43b8a shortlisted --profile _example`. Draft: `job-scout tailor 94c43b8a --profile _example`
+
+### 87 - [Backend Developer (Node.js)](https://jobs.example.com/pinecone-parcel/013)
+
+- Company: Pinecone Parcel
+- Location: Remote (Worldwide) (Remote)
+- Salary: USD 55,000 - 75,000 / year
+- Source: Demo, posted 2026-12-06
+- Seniority: Level unclear
+
+This is a mock score based on keyword overlap between your skills and the posting. Switch to a real AI provider for a genuine assessment.
+
+Matched skills: Python, PostgreSQL, Docker, REST APIs, AWS
+
+Id `adac2d48`. Shortlist: `job-scout mark adac2d48 shortlisted --profile _example`. Draft: `job-scout tailor adac2d48 --profile _example`
+
+(more jobs follow in the real digest)
 ```
 
 <!-- DIGEST_SCREENSHOT -->
@@ -153,21 +171,34 @@ Job IDs show as 8 characters. You can type any unique start of at least 4 charac
 
 ## Supported job sources
 
-Run `job-scout sources` to see which sources are on right now. Some sources
-can be switched off by the project when a site starts blocking automated
-access. The table shows what each one reads.
+Run `job-scout sources` to see which sources are on right now. A profile
+made with `job-scout init NAME` switches on every source that works out of the
+box. The digest shows each job's source name, as Remotive's terms require.
+
+**Working by default (no key, no account):**
 
 | Source name | Where it reads from | Notes |
 |---|---|---|
-| `jobspy` | LinkedIn, Indeed, Google Jobs | Needs the extra: `uv sync --extra jobspy` |
-| `remotive` | Remotive public job API | Remote jobs |
+| `remotive` | Remotive public job API | Remote jobs. Remotive asks for at most about 4 requests a day, so each run makes exactly one request and filters locally |
 | `remoteok` | RemoteOK public API | Remote jobs |
-| `weworkremotely` | We Work Remotely public RSS feeds | Remote jobs |
+| `weworkremotely` | We Work Remotely public RSS feed | Remote jobs |
 | `arbeitnow` | Arbeitnow public job board API | Europe and remote |
-| `wttj` | Welcome to the Jungle (France and EU) | Only if it works without login |
-| `rekrute` | Rekrute.com job search (Morocco) | HTML page reader |
-| `emploi_ma` | Emploi.ma job search (Morocco) | HTML page reader |
-| `demo` | Built-in fictional jobs | Off by default. Used by the example and by tests |
+| `jobicy` | Jobicy public API | Remote jobs worldwide |
+| `himalayas` | Himalayas public API | Remote jobs worldwide |
+
+**Optional extra:**
+
+| Source name | Where it reads from | Notes |
+|---|---|---|
+| `jobspy` | Indeed, LinkedIn, Glassdoor | Install with `uv sync --extra jobspy`, then set `enabled: true`. Indeed, LinkedIn and Glassdoor worked in testing; Google Jobs returned nothing |
+
+**Switched off because the site blocks automated clients** (we do not work
+around that; details in [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)):
+`wttj` (Welcome to the Jungle), `rekrute` (Rekrute.com, Morocco), `emploi_ma`
+(Emploi.ma, Morocco) and `themuse` (The Muse).
+
+`demo` is a built-in set of fictional jobs. It is the only source the example
+profile uses, so the example runs fully offline.
 
 To turn a source on or off for one profile, set it in `profile.yaml`:
 
@@ -238,6 +269,11 @@ waits between requests, and identifies itself honestly. It does not log in,
 solve CAPTCHAs, use proxies or disguise itself. Each site has its own terms of
 use, and job-scout does not read them for you. Check them before you turn a
 source on.
+
+**Why does Remotive return so few jobs?**
+Remotive asks API users to make at most about 4 requests a day, so job-scout
+fetches its list once per run and filters it on your computer. Running more
+than a few times a day is not useful; jobs are also published with a delay.
 
 **A source is broken. What now?**
 A broken source never stops the run. The run summary lists the failed source.

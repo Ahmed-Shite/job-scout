@@ -61,11 +61,19 @@ walkthrough. We use `example_board` as the name.
      `httpx` or `requests` directly.
    - `health_check()`: returns a `SourceHealth`. It must never raise.
 4. **Keep it small.** The module stays under 150 lines. Use the helpers in
-   `normalize.py` (`html_to_text`, `parse_datetime`, `parse_salary`).
+   `normalize.py` (`html_to_text`, `parse_datetime`, `parse_salary`). If the
+   feed has no search of its own, filter with `matches_search_terms` there
+   instead of writing your own matcher. Check the site's request limits and
+   make as few requests per run as you can (Remotive allows about 4 a day).
 5. **Flag it off if needed.** If the site is blocked for automated access, set
    `enabled_by_default = False` and a `disabled_reason`, and add a line to
    `KNOWN_LIMITATIONS.md`. The source is still discovered, so users can see
-   the reason.
+   the reason. Sources that work today are Remotive, RemoteOK, We Work
+   Remotely, Arbeitnow, Jobicy and Himalayas; `jobspy` is an optional extra; four
+   sites are switched off because they block automated clients.
+   `job-scout init` switches on every source with `enabled_by_default = True`.
+   **Add the source to `profiles/_example/profile.yaml` with `enabled: false`**
+   (a test fails if you forget), so the example stays fully offline.
 6. **Record a fixture.** Save one real response to
    `tests/fixtures/example_board/search.json`. Trim it to at most 10 jobs and
    200 KB. Replace names, emails and phone numbers with fictional values.

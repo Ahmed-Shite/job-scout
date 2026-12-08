@@ -17,7 +17,7 @@ this file must be fixed in the same PR.
 ```mermaid
 flowchart LR
     subgraph Fetch
-        S1[jobspy] & S2[remotive] & S3[remoteok] & S4[weworkremotely] & S5[arbeitnow] & S6[wttj] & S7[rekrute] & S8[emploi_ma]
+        S1[remotive] & S2[remoteok] & S3[weworkremotely] & S4[arbeitnow] & S5[jobicy] & S6[himalayas] & S7[jobspy<br/>optional extra]
     end
     Fetch -->|list of Job| N[normalize<br/>fill language, remote, country,<br/>contract, seniority]
     N --> D[dedupe<br/>URL hash + fuzzy key,<br/>drop already-seen]
@@ -182,7 +182,7 @@ error behaviour.
 | 6 | Hard filter | `filters.apply_hard_filters(new_jobs, profile, now=now)` | -> kept, `list[FilteredOut]`; each rejected job: `storage.mark_seen(id, SeenOutcome.FILTERED, reason)` | Never raises |
 | 7 | Pre-rank | `prerank.prerank(kept, profile, profile.prerank_top_k)` | -> `list[PrerankedJob]` (top K), cut `list[Job]`; each cut job: `mark_seen(id, PRERANK_CUT)` | Never raises |
 | 8 | AI score | `Scorer(provider, loaded, cache=cache, tracker=tracker, max_cost_usd=settings.max_cost_usd_per_run).score_many(ranked)` | -> `ScoringOutcome`; each scored job: `storage.save_score(scored, run_id)` + `mark_seen(id, SCORED)` | Never raises per job: an `LLMError`/`ScoreParseError` logs a warning, the job lands in `failed` and is **not** marked seen (retried next run). Budget hit: remaining jobs are skipped (not seen), warning logged |
-| 9 | Digest | entries = scored jobs of this run with tier != `LOW`, sorted by score desc, first `profile.results_per_digest`; `report.render_digest(entries, profile, stats)` then `report.write_digest(html, md, paths.reports_dir, started_at=stats.started_at, dry_run=dry_run)` | -> 2 file paths | `OSError` on write is wrapped as `JobScoutError("Could not write digest ...")` |
+| 9 | Digest | entries = scored jobs of this run with tier != `LOW`, sorted by score desc, first `profile.results_per_digest`; `report.render_digest(entries, profile, stats)` then `report.write_digest(html, md, paths.reports_dir, started_at=stats.started_at, dry_run=dry_run)` | -> 2 file paths | `OSError` on write is wrapped as `JobScoutError("Could not write digest ...")`. **Exception:** if this run scored zero jobs (`stats.scored == 0`) and `latest.html` / `latest.md` already exist, nothing is written (no empty timestamped digest, `latest.*` untouched), `stats.digest_unchanged = True` and `stats.digest_html/md` point at the existing `latest.*`; the CLI prints "No new jobs since the last run; latest digest unchanged: <path>" and step 10 is skipped. The first-ever run with nothing found still writes the friendly empty-state digest |
 | 10 | Notify | `notify.send_notifications(profile, settings, entries, html, md)` only if `send and not dry_run` | -> channels delivered | Never raises (each channel's `NotifyError` is logged as a warning) |
 | 11 | Finish | fill `stats` from tracker/outcome, `storage.finish_run(stats)` (skipped in dry run); close storage/cache **only if `run_pipeline` created them** | -> `RunStats` | |
 
@@ -356,8 +356,10 @@ https://pypi.org/simple/` with 5 s timeout (warn on failure); with
   Constructors are cheap: no network, no heavy imports.
 * A module must import with only core dependencies. Optional packages
   (`jobspy`) are imported inside `fetch` / `health_check`; when missing,
-  `fetch` raises `SourceError(..., hint="uv sync --extra jobspy")` and
-  `health_check` returns `DISABLED`.
+  `fetch` logs one warning (with the hint `uv sync --extra jobspy`) and returns
+  `[]`, and `health_check` returns `DISABLED`, which `job-scout sources` shows
+  as "not installed". It does not raise: a missing optional extra must not
+  count as a failed source.
 * All HTTP goes through `sources/_http.HttpClient` (the only exception is
   `jobspy`, which uses its own client inside the library).
 * Parsing is a **pure module-level function** (`parse(...)`) that takes the
@@ -414,21 +416,35 @@ ordered by source name.
 
 ### 4.5 Source catalogue
 
-| `name` | Module | Kind | Endpoint (verify while implementing) | Default | Source-specific `options` |
+Status as verified live (see `KNOWN_LIMITATIONS.md`). "Default" is
+`enabled_by_default`; `job-scout init` switches on every source whose default is on.
+
+| `name` | Module | Kind | Endpoint | Default | Source-specific `options` |
 |---|---|---|---|---|---|
-| `jobspy` | `jobspy_source.py` | Library `python-jobspy` (optional extra `jobspy`) | LinkedIn, Indeed, Glassdoor, Google Jobs | on | `sites: list[str]` (default `["indeed", "linkedin", "google"]`), `hours_old: int` (default `max_job_age_days*24`), `country_indeed: str` (default derived from `country_for`) |
-| `remotive` | `remotive.py` | JSON API | `https://remotive.com/api/remote-jobs?search=<term>&limit=<n>` | on | `category: str` |
-| `remoteok` | `remoteok.py` | JSON API | `https://remoteok.com/api` (first element is a legal notice: skip it; keep the link back to the posting as their terms require) | on | `tags: list[str]` |
+| `remotive` | `remotive.py` | JSON API | `https://remotive.com/api/remote-jobs`. **One request per run** (Remotive asks for at most about 4 a day); jobs are filtered locally. Attribution required: the digest shows the source name | on | `category: str` |
+| `remoteok` | `remoteok.py` | JSON API | `https://remoteok.com/api` (first element is a legal notice: skipped; keep the link back to the posting) | on | `tags: list[str]` |
 | `weworkremotely` | `weworkremotely.py` | RSS (stdlib `xml.etree.ElementTree`) | `https://weworkremotely.com/remote-jobs.rss` or category feeds | on | `categories: list[str]` (feed slugs) |
 | `arbeitnow` | `arbeitnow.py` | JSON API | `https://www.arbeitnow.com/api/job-board-api?page=<n>` | on | `max_pages: int` (default 3) |
-| `wttj` | `wttj.py` | Public search endpoint used by the public site | welcometothejungle.com | on if it works without login or evasion, else flagged off | `language: str` (default `"fr"`) |
-| `rekrute` | `rekrute.py` | HTML (BeautifulSoup, `html.parser`) | rekrute.com job listing search | on | |
-| `emploi_ma` | `emploi_ma.py` | HTML (BeautifulSoup, `html.parser`) | emploi.ma job search | on | |
-| `demo` | `demo.py` | Bundled JSON (`job_scout/data/demo_jobs.json` via `importlib.resources`) | none (offline) | **off** (`disabled_reason = "Offline sample data for demos and tests"`) | |
+| `jobicy` | `jobicy.py` | JSON API | `https://jobicy.com/api/v2/remote-jobs` (newest postings, one request per run) | on | `geo: str`, `tag: str` |
+| `himalayas` | `himalayas.py` | JSON API | `https://himalayas.app/jobs/api` (newest first, up to 3 pages) | on | |
+| `jobspy` | `jobspy_source.py` | Library `python-jobspy` (optional extra `jobspy`) | Indeed, LinkedIn and Glassdoor work; Google Jobs returned nothing in testing | **off** (optional extra: `uv sync --extra jobspy`, then `enabled: true`) | `sites: list[str]` (default `["indeed", "linkedin", "google"]`), `hours_old: int` (default `max_job_age_days*24`), `country_indeed: str` (default derived from `country_for`) |
+| `wttj` | `wttj.py` | schema.org `JobPosting` pages | welcometothejungle.com | **off** (site answers HTTP 403 to automated clients) | `language: str` (default `"fr"`) |
+| `rekrute` | `rekrute.py` | HTML (BeautifulSoup, `html.parser`) | rekrute.com job listing search | **off** (HTTP 403, robots.txt disallows) | |
+| `emploi_ma` | `emploi_ma.py` | HTML (BeautifulSoup, `html.parser`) | emploi.ma job search | **off** (Cloudflare challenge, HTTP 403) | |
+| `themuse` | `themuse.py` | JSON API | `https://www.themuse.com/api/public/jobs` | **off** (Cloudflare challenge, HTTP 403) | |
+| `demo` | `demo.py` | Bundled JSON (`job_scout/data/demo_jobs.json` via `importlib.resources`) | none (offline) | **off** (`disabled_reason = "Offline sample data for demos and tests"`); the only source on in `profiles/_example` | |
 
-Keyword-less APIs (RemoteOK, Arbeitnow, WWR) fetch and then keep items whose
-title or tags contain any `profile.search_terms_for(name)` term (casefolded,
-whole word); the pipeline's filters do the rest.
+Every discovered source must also appear (with `enabled: false` unless it is
+`demo`) in `profiles/_example/profile.yaml`; a test enforces it, so the example
+stays fully offline.
+
+Keyword-less feeds (Remotive, RemoteOK, Arbeitnow, WWR) fetch and then keep a
+job when **any significant word of any search term** appears in its title or
+tags (`normalize.matches_search_terms`: casefolded whole words of 3+ letters,
+minus filler such as "engineer", "developer", "senior"; a term made only of
+filler falls back to the whole phrase). If nothing matches, nothing is
+returned: the hard filter and pre-rank do the fine selection. Jobicy and
+Himalayas return only the newest postings and are not filtered by term.
 
 ### 4.6 Source template
 

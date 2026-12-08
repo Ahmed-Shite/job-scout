@@ -19,8 +19,12 @@ each match. It never applies to jobs. A human always decides.
   without a new entry.
 - `KNOWN_LIMITATIONS.md`: sources flagged off and why.
 
-Some modules may still be stubs that raise `NotImplementedError`. Check the
-file before you assume behaviour.
+Source status today: working by default are Remotive, RemoteOK, We Work Remotely,
+Arbeitnow, Jobicy and Himalayas. `jobspy` (Indeed, LinkedIn, Glassdoor work; Google
+Jobs returned nothing) is an optional extra and off by default. Welcome to the
+Jungle, Rekrute, Emploi.ma and The Muse are switched off because the sites block
+automated clients. Every source must be listed (disabled) in
+`profiles/_example/profile.yaml`, which stays fully offline (only `demo` on).
 
 ## Pipeline
 
@@ -33,6 +37,7 @@ file before you assume behaviour.
 5. Pre-rank: weighted keyword overlap. Keeps the top K (default 40).
 6. AI score: cached, one retry on bad JSON, optional per-run budget.
 7. Digest: HTML and Markdown in `reports/`. Notifications are off by default.
+   A run that scores no new jobs leaves `latest.*` untouched.
 
 Stages never call each other.
 
@@ -91,8 +96,10 @@ CONTRIBUTING.md. Short version:
 1. Check the site is public, with no login, CAPTCHA or evasion needed.
 2. Copy the template in ARCHITECTURE.md section 4.6 to `src/job_scout/sources/<name>.py`.
 3. Implement `parse` (pure), `fetch` (through `HttpClient`) and `health_check` (never raises).
-4. Add `tests/fixtures/<name>/` (trimmed, fictional personal data) and `tests/sources/test_<name>.py`.
-5. Run the checks above. Registration is automatic.
+4. List it with `enabled: false` in `profiles/_example/profile.yaml` (a test checks).
+   Feeds without server-side search filter with `normalize.matches_search_terms`.
+5. Add `tests/fixtures/<name>/` (trimmed, fictional personal data) and `tests/sources/test_<name>.py`.
+6. Run the checks above. Registration is automatic.
 
 ## Privacy rules (hard)
 

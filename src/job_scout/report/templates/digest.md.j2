@@ -1,0 +1,60 @@
+# job-scout digest for {{ profile_name | md }}
+
+{{ run_date }} | fetched {{ stats.fetched }} | new {{ stats.new_jobs }} | scored {{ stats.scored }} | shown {{ shown }}
+
+{{ cost_line | md }}
+
+> AI assessment, verify before applying. Scores are a guide, not a verdict.
+{% if not sections %}
+
+## No new matching jobs this run
+
+Nothing scored 50 or higher among the new postings. Check again after the next run, or widen the profile (more target titles, more sources).
+{% endif %}
+{% for section in sections %}
+
+## {{ section.label }} ({{ section.cards | length }})
+
+{{ section.blurb }}
+{% for c in section.cards %}
+
+### {{ c.score }} - {% if c.url %}[{{ c.title | md }}]({{ c.url | mdurl }}){% else %}{{ c.title | md }}{% endif %}
+
+
+- Company: {{ c.company | md }}
+{% if c.location %}
+- Location: {{ c.location | md }}{% if c.remote %} ({{ c.remote }}){% endif %}
+
+{% elif c.remote %}
+- Work mode: {{ c.remote }}
+{% endif %}
+{% if c.salary %}
+- Salary: {{ c.salary | md }}
+{% endif %}
+- Source: {{ c.source | md }}{% if c.posted %}, posted {{ c.posted }}{% endif %}
+
+- Seniority: {{ c.seniority }}
+{% if not c.url %}
+- Link (not clickable): {{ c.raw_url | md }}
+{% endif %}
+
+{{ c.summary | md }}
+{% if c.matched %}
+
+Matched skills: {{ c.matched | map("md") | join(", ") }}
+{% endif %}
+{% if c.missing %}
+
+Missing skills: {{ c.missing | map("md") | join(", ") }}
+{% endif %}
+{% if c.red_flags %}
+
+Red flags:
+{% for flag in c.red_flags %}
+- {{ flag | md }}
+{% endfor %}
+{% endif %}
+
+Id `{{ c.short_id }}`. Shortlist: `{{ c.mark_cmd }}`. Draft: `{{ c.tailor_cmd }}`
+{% endfor %}
+{% endfor %}

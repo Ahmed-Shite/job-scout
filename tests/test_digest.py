@@ -1,0 +1,299 @@
+"""Tests for the HTML / Markdown digest (WP9b)."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from job_scout.interfaces import (
+    Job,
+    Profile,
+    RemoteType,
+    RunStats,
+    SalaryPeriod,
+    ScoredJob,
+    ScoreResult,
+    SeniorityMatch,
+    TokenUsage,
+)
+from job_scout.report import latest_digest, render_digest, write_digest
+from job_scout.report.digest import format_salary, md_escape, md_url, safe_url
+
+STARTED = datetime(2026, 3, 4, 9, 30, 15, tzinfo=UTC)
+
+
+@pytest.fixture
+def scored(make_job: Callable[..., Job]) -> Callable[..., ScoredJob]:
+    def _scored(score: int, **job_overrides: Any) -> ScoredJob:
+        result = ScoreResult(
+            score=score,
+            fit_summary="Good Python match. The level is a bit above yours.",
+            matched_skills=["Python", "SQL"],
+            missing_skills=["Kubernetes"],
+            red_flags=[],
+            seniority_match=SeniorityMatch.MATCH,
+        )
+        return ScoredJob(
+            job=make_job(**job_overrides),
+            result=result,
+            model="mock/deterministic",
+            profile_hash="abc",
+            prompt_version="v1",
+        )
+
+    return _scored
+
+
+@pytest.fixture
+def stats() -> RunStats:
+    return RunStats(
+        profile="sample",
+        started_at=STARTED,
+        fetched=120,
+        new_jobs=45,
+        scored=30,
+        usage=TokenUsage(prompt_tokens=9000, completion_tokens=1500),
+        cost_usd=0.0123,
+    )
+
+
+def _titles_in_order(text: str, titles: list[str]) -> list[str]:
+    return sorted(titles, key=lambda t: text.index(t))
+
+
+def test_tier_grouping_and_ordering(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    entries = [
+        scored(55, title="Stretch Role"),
+        scored(70, title="Good Role"),
+        scored(92, title="Top Role"),
+        scored(85, title="Strong Role"),
+    ]
+    html, md = render_digest(entries, sample_profile, stats)
+    expected = ["Top Role", "Strong Role", "Good Role", "Stretch Role"]
+    for text in (html, md):
+        assert _titles_in_order(text, expected) == expected
+    assert html.index("Strong matches") < html.index("Good matches") < html.index("Stretch")
+    assert "Strong matches (2)" in html
+    assert "## Strong matches (2)" in md
+
+
+def test_low_scores_are_cut_off(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    entries = [scored(49, title="Too Low"), scored(50, title="Just In")]
+    html, md = render_digest(entries, sample_profile, stats)
+    assert "Just In" in html and "Just In" in md
+    assert "Too Low" not in html and "Too Low" not in md
+
+
+def test_digest_is_capped_at_results_per_digest(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    profile = sample_profile.model_copy(update={"results_per_digest": 2})
+    entries = [scored(60 + i, title=f"Role {i}") for i in range(5)]
+    html, md = render_digest(entries, profile, stats)
+    assert "Role 4" in html and "Role 3" in html
+    assert "Role 2" not in html and "Role 2" not in md
+
+
+def test_empty_state(sample_profile: Profile, stats: RunStats) -> None:
+    html, md = render_digest([], sample_profile, stats)
+    assert "No new matching jobs this run" in html
+    assert "No new matching jobs this run" in md
+    assert "<article" not in html
+
+
+def test_header_counts_and_cost(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    html, md = render_digest([scored(80)], sample_profile, stats)
+    assert "<b>120</b><span>fetched</span>" in html
+    assert "<b>45</b><span>new</span>" in html
+    assert "<b>30</b><span>scored</span>" in html
+    assert "10,500 tokens" in html and "$0.0123" in html
+    assert "fetched 120" in md and "new 45" in md and "scored 30" in md
+    assert sample_profile.name in html
+
+
+def test_unknown_cost_and_free_runs(sample_profile: Profile) -> None:
+    unknown = RunStats(profile="p", usage=TokenUsage(prompt_tokens=10), cost_usd=None)
+    free = RunStats(profile="p")
+    assert "cost unknown" in render_digest([], sample_profile, unknown)[0]
+    assert "no AI cost" in render_digest([], sample_profile, free)[0]
+
+
+def test_card_contents(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    entry = scored(
+        82,
+        title="Senior Data Engineer",
+        company="Globex",
+        location="Lyon, France",
+        remote_type=RemoteType.HYBRID,
+        salary_min=60000,
+        salary_max=80000,
+        salary_currency="EUR",
+        salary_period=SalaryPeriod.YEAR,
+        posted_at=datetime(2026, 3, 1, tzinfo=UTC),
+    )
+    html, md = render_digest([entry], sample_profile, stats)
+    short = entry.job.job_id[:8]
+    assert f'href="{entry.job.url}"' in html
+    assert 'rel="noopener noreferrer"' in html and 'target="_blank"' in html
+    for needle in ("Globex", "Lyon, France", "Hybrid", "EUR 60,000 - 80,000 / year", "2026-03-01"):
+        assert needle in html
+        assert needle in md
+    assert f"job-scout mark {short} shortlisted --profile sample" in html
+    assert f"job-scout tailor {short}" in md
+    assert "Kubernetes" in html and "Level fits" in html
+
+
+def test_red_flags_rendered(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    entry = scored(70)
+    entry.result.red_flags.append("Unpaid trial week")
+    html, md = render_digest([entry], sample_profile, stats)
+    assert "Unpaid trial week" in html and "Unpaid trial week" in md
+
+
+def test_html_is_self_contained_and_scriptless(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    html, _ = render_digest([scored(90)], sample_profile, stats)
+    assert "<script" not in html.lower()
+    assert 'name="viewport"' in html
+    assert "prefers-color-scheme: dark" in html
+    assert not re.search(r'(src|href)="(?!https://example\.com)[^"]*(\.css|\.js|fonts)', html)
+    assert "@import" not in html
+
+
+def test_html_escapes_untrusted_text(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    evil = "<script>alert('x')</script>"
+    entry = scored(
+        88,
+        title=evil,
+        company="<img src=x onerror=alert(1)>",
+        description=evil,
+    )
+    entry.result.fit_summary = f"Summary {evil}"
+    entry.result.matched_skills.append(evil)
+    html, _ = render_digest([entry], sample_profile, stats)
+    assert "<script>alert" not in html
+    assert "<img src=x" not in html
+    assert "&lt;script&gt;alert" in html
+
+
+def test_javascript_url_is_not_linked(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    entry = scored(75, title="Sneaky")
+    # Bypass validation to simulate bad data that slipped past a source.
+    bad = entry.job.model_copy(update={"url": "javascript:alert(1)"})
+    entry = entry.model_copy(update={"job": bad})
+    html, md = render_digest([entry], sample_profile, stats)
+    assert 'href="javascript' not in html
+    assert "](javascript" not in md
+    assert "Sneaky" in html and "javascript:alert" in html  # shown as inert text
+
+
+def test_markdown_escaping(
+    scored: Callable[..., ScoredJob], sample_profile: Profile, stats: RunStats
+) -> None:
+    entry = scored(
+        66,
+        title="[Click](http://evil.example) *bold*\n# heading",
+        company="A|B <b>x</b>",
+        url="https://example.com/a b/(x)",
+    )
+    _, md = render_digest([entry], sample_profile, stats)
+    assert r"\[Click\]\(http://evil.example)" not in md or "[Click]" not in md.replace(r"\[", "")
+    assert "\n# heading" not in md
+    assert r"\*bold\*" in md
+    assert r"A\|B \<b\>x\</b\>" in md
+    assert "(https://example.com/a%20b/%28x%29)" in md
+
+
+def test_helpers() -> None:
+    assert safe_url(" https://a.example/x ") == "https://a.example/x"
+    assert safe_url("javascript:alert(1)") is None
+    assert safe_url("data:text/html,hi") is None
+    assert safe_url("http://") is None
+    assert safe_url("http://[bad") is None
+    assert md_escape("- item\n  two") == r"\- item two"
+    assert md_escape("1. x") == r"1\. x"
+    assert md_url("a (b)") == "a%20%28b%29"
+
+
+def test_format_salary_variants(make_job: Callable[..., Job]) -> None:
+    assert format_salary(make_job()) == ""
+    assert format_salary(make_job(salary_min=50000)) == "from 50,000"
+    assert format_salary(make_job(salary_max=90000, salary_currency="usd")) == "USD up to 90,000"
+    assert format_salary(make_job(salary_min=500, salary_max=500)) == "500"
+    assert (
+        format_salary(make_job(salary_min=400, salary_max=500, salary_period=SalaryPeriod.DAY))
+        == "400 - 500 / day"
+    )
+
+
+def test_write_digest_and_latest(tmp_path: Path) -> None:
+    reports = tmp_path / "reports"
+    assert latest_digest(reports) is None
+    html_path, md_path = write_digest("<p>h</p>", "# m", reports, started_at=STARTED)
+    assert html_path == reports / "digest-20260304-093015.html"
+    assert md_path == reports / "digest-20260304-093015.md"
+    assert html_path.read_text(encoding="utf-8") == "<p>h</p>"
+    assert (reports / "latest.md").read_text(encoding="utf-8") == "# m"
+    assert latest_digest(reports) == reports / "latest.html"
+
+
+def test_write_digest_dry_run_uses_subfolder(tmp_path: Path) -> None:
+    reports = tmp_path / "reports"
+    html_path, _ = write_digest("x", "y", reports, started_at=STARTED, dry_run=True)
+    assert html_path.parent == reports / "dry-run"
+    assert (reports / "dry-run" / "latest.html").exists()
+    assert latest_digest(reports) is None
+
+
+def test_render_sample_digest(
+    scored: Callable[..., ScoredJob],
+    sample_profile: Profile,
+    stats: RunStats,
+    tmp_path: Path,
+) -> None:
+    """Render a varied sample so a human can open it (path printed with -s)."""
+    entries = [
+        scored(94, title="Staff Data Engineer", company="Globex", remote_type=RemoteType.REMOTE),
+        scored(88, title="Data Platform Engineer", company="Initech", location="Paris, France"),
+        scored(
+            81,
+            title="Analytics Engineer",
+            company="Umbrella",
+            salary_min=55000,
+            salary_max=70000,
+            salary_currency="EUR",
+            salary_period=SalaryPeriod.YEAR,
+        ),
+        scored(72, title="Backend Engineer (Python)", company="Hooli " * 8),
+        scored(68, title="ML Engineer", company="Soylent", remote_type=RemoteType.HYBRID),
+        scored(61, title="BI Developer", company="Wayne Enterprises"),
+        scored(57, title="Junior Data Analyst", company="Stark Industries"),
+        scored(52, title="Data Engineer " + "Very Long Title " * 6, company="Cyberdyne"),
+    ]
+    entries[3].result.red_flags.extend(["Pay not stated", "Unpaid trial period mentioned"])
+    html, md = render_digest(entries, sample_profile, stats)
+    out = tmp_path / "sample.html"
+    out.write_text(html, encoding="utf-8")
+    (tmp_path / "sample.md").write_text(md, encoding="utf-8")
+    assert html.count("<article") == 8
+    assert md.count("\n### ") == 8

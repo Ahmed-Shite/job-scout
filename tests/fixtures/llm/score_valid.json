@@ -1,0 +1,8 @@
+{
+  "score": 78,
+  "fit_summary": "Strong Python and data pipeline match with the required Airflow experience. The role asks for 7+ years, slightly above the candidate's 5.",
+  "matched_skills": ["Python", "Airflow", "PostgreSQL"],
+  "missing_skills": ["Kubernetes"],
+  "red_flags": ["Unpaid trial period mentioned"],
+  "seniority_match": "over"
+}

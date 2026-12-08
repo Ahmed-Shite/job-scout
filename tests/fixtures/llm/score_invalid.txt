@@ -1,0 +1,1 @@
+Sure! {"score": 85, "fit_summary": "Great fit for the candidate. Minor gaps only.", "matched_skills": ["Python", "SQL"

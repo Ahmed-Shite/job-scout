@@ -18,7 +18,7 @@ applies to anything: the human decides.
 - CLI: `init`, `run`, `report`, `list`, `mark`, `tailor`, `sources`, `doctor`.
 - Docker image and compose file, daily-run scripts for macOS, Linux and
   Windows, scheduling guide, CI, pre-commit hooks, contributor docs.
-- 973 tests, 99% coverage, none of them touching the network.
+- 1,376 tests, none of them touching the network.
 
 ## 2. Where it is
 
@@ -130,3 +130,23 @@ colours that survive Gmail and Outlook). It was not tested in a real mail client
 6. Add a `job-scout stats` command: applications by status, scores over time.
 7. Test and fix `scripts/run_daily.ps1` on Windows.
 8. Pin Docker base images and GitHub Actions to digests.
+
+## 9. Added after the first report (same day, at the owner's request)
+
+- **Remote jobs you can do from your country.** `remote_from: MA` in the
+  profile drops remote jobs closed to that country, tells the AI it is a
+  dealbreaker, and shows who each job is open to in the digest. On a live run of
+  102 real jobs it rejected 66 as closed to Morocco.
+- **Claude subscription instead of an API key.** `JOB_SCOUT_PROVIDER=claude-cli`
+  runs the local `claude` command with every tool switched off. Not yet proven
+  with a real call: the CLI on the build machine was not logged in.
+- **Full tailored CV as PDF.** `job-scout tailor <job-id>` writes a tailored
+  CV (Markdown, print page, PDF), a cover letter and review notes, and flags
+  anything in the rewrite that is not in the original CV. Checked only with the
+  fake AI, which leaves the CV text unchanged.
+- **Apply assistant: it fills, you send.** `job-scout apply <job-id>` opens a
+  visible browser, fills the application form from `answers.yaml` and uploads
+  the tailored CV, then stops. It never presses the final button, never logs
+  in and never handles CAPTCHAs. Checked on local copies of Greenhouse, Lever,
+  Ashby and Workable forms only; on a real Greenhouse page the custom
+  dropdowns and the "Attach" button are left to the human.

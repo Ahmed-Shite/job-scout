@@ -1,0 +1,40 @@
+[
+  {
+    "@context": "https://schema.org",
+    "@type": "JobPosting",
+    "title": "Ingenieur Backend Python",
+    "identifier": "a1",
+    "url": "https://www.welcometothejungle.com/fr/companies/acme/jobs/ingenieur-backend-python_paris_a1",
+    "hiringOrganization": {"@type": "Organization", "name": "Acme"},
+    "jobLocation": {"@type": "Place", "address": {"@type": "PostalAddress", "addressLocality": "Paris", "addressCountry": "FR"}},
+    "datePosted": "2026-12-01T09:30:00+00:00",
+    "employmentType": "FULL_TIME",
+    "description": "<p>Nous recherchons un développeur pour rejoindre l'équipe produit. Vous travaillerez avec les équipes data pour construire des services fiables.</p><ul><li>Python et PostgreSQL</li><li>Travail en équipe</li></ul>"
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "JobPosting",
+    "title": "Data Engineer",
+    "identifier": "a2",
+    "url": "https://www.welcometothejungle.com/fr/companies/initech/jobs/data-engineer_lyon_a2",
+    "hiringOrganization": {"@type": "Organization", "name": "Initech"},
+    "jobLocation": [{"@type": "Place", "address": {"@type": "PostalAddress", "addressLocality": "Lyon", "addressCountry": "France"}}],
+    "datePosted": "2026-12-02",
+    "employmentType": ["INTERN"],
+    "description": "<p>Stage de fin d'études dans l'équipe data de la société, avec de nombreux projets pour apprendre.</p>"
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "JobPosting",
+    "title": "Product Manager",
+    "identifier": "a3",
+    "url": "https://www.welcometothejungle.com/en/companies/globex/jobs/product-manager_berlin_a3",
+    "hiringOrganization": {"@type": "Organization", "name": "Globex"},
+    "jobLocation": {"@type": "Place", "address": {"@type": "PostalAddress", "addressLocality": "Berlin", "addressCountry": "DE"}},
+    "jobLocationType": "TELECOMMUTE",
+    "datePosted": "2026-12-03T08:00:00+00:00",
+    "baseSalary": {"@type": "MonetaryAmount", "currency": "EUR", "value": {"@type": "QuantitativeValue", "minValue": 60000, "maxValue": 75000, "unitText": "YEAR"}},
+    "description": "<p>We are looking for a product manager to join our team and work with engineers every day.</p>"
+  },
+  {"@type": "JobPosting", "title": "Posting without a url"}
+]

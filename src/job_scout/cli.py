@@ -239,9 +239,12 @@ def _print_run_summary(result: PipelineResult, profile_name: str) -> None:
     )
     if stats.new_jobs == 0 and stats.fetched:
         typer.echo("  No new jobs since the last run: 0 AI calls made.")
-    _print_top(result.entries)
-    typer.echo(f"Digest: {stats.digest_html}")
-    typer.echo(f"        {stats.digest_md}")
+    if stats.digest_unchanged:
+        typer.echo(f"No new jobs since the last run; latest digest unchanged: {stats.digest_html}")
+    else:
+        _print_top(result.entries)
+        typer.echo(f"Digest: {stats.digest_html}")
+        typer.echo(f"        {stats.digest_md}")
     typer.echo(result.usage_line)
     failed = [s.name for s in stats.sources if not s.ok]
     if failed:

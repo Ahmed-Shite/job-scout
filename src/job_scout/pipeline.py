@@ -144,8 +144,23 @@ def _digest_entries(ctx: _Context, scored: list[ScoredJob]) -> list[ScoredJob]:
     return shown[: ctx.loaded.profile.results_per_digest]
 
 
-def _write_digest(ctx: _Context, entries: list[ScoredJob]) -> tuple[str, str]:
-    """Render and write the digest; returns ``(html, markdown)`` text."""
+def _keep_latest_digest(ctx: _Context) -> bool:
+    """True when nothing new was scored and an earlier digest exists: keep it as is."""
+    target = ctx.loaded.paths.reports_dir
+    target = target / "dry-run" if ctx.stats.dry_run else target
+    latest_html, latest_md = target / "latest.html", target / "latest.md"
+    if ctx.stats.scored > 0 or not (latest_html.is_file() and latest_md.is_file()):
+        return False
+    ctx.stats.digest_html = str(latest_html)
+    ctx.stats.digest_md = str(latest_md)
+    ctx.stats.digest_unchanged = True
+    return True
+
+
+def _write_digest(ctx: _Context, entries: list[ScoredJob]) -> tuple[str, str] | None:
+    """Render and write the digest; returns ``(html, markdown)``, or None when kept as is."""
+    if _keep_latest_digest(ctx):
+        return None
     html, markdown = render_digest(entries, ctx.loaded.profile, ctx.stats)
     try:
         html_path, md_path = write_digest(
@@ -180,8 +195,9 @@ def _execute(
     kept = _hard_filter(ctx, _new_jobs(ctx, jobs))
     scored = _score(ctx, _prerank(ctx, kept), settings.max_cost_usd_per_run)
     entries = _digest_entries(ctx, scored)
-    html, markdown = _write_digest(ctx, entries)
-    if send and ctx.persist:
+    written = _write_digest(ctx, entries)
+    if send and ctx.persist and written is not None:
+        html, markdown = written
         delivered = send_notifications(ctx.loaded.profile, settings, entries, html, markdown)
         logger.info("notified channels=%s", ",".join(delivered) or "none")
     stats.finished_at = utcnow()

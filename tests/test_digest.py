@@ -297,3 +297,12 @@ def test_render_sample_digest(
     (tmp_path / "sample.md").write_text(md, encoding="utf-8")
     assert html.count("<article") == 8
     assert md.count("\n### ") == 8
+
+
+def test_source_names_are_readable_in_the_digest() -> None:
+    from job_scout.report.digest import source_label
+
+    assert source_label("remotive") == "Remotive"
+    assert source_label("weworkremotely") == "We Work Remotely"
+    assert source_label("emploi_ma") == "Emploi.ma"
+    assert source_label("some_new_board") == "Some New Board"

@@ -148,6 +148,9 @@ def test_second_run_says_nothing_new_and_makes_no_ai_calls(ran: Path) -> None:
     assert "new 0" in result.output
     assert "0 AI calls" in result.output
     assert "0 calls" in result.output
+    latest = ran / "_example" / "reports" / "latest.html"
+    assert f"No new jobs since the last run; latest digest unchanged: {latest}" in result.output
+    assert "Top results" not in result.output
 
 
 def test_run_dry_run_saves_nothing(root: Path) -> None:

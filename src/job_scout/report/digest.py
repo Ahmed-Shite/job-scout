@@ -43,6 +43,14 @@ _TIER_BLURBS: dict[Tier, str] = {
     Tier.GOOD: "Score 65 to 79. Solid fit with some gaps.",
     Tier.STRETCH: "Score 50 to 64. Possible, but check the gaps first.",
 }
+_SOURCE_LABELS: dict[str, str] = {
+    "remoteok": "RemoteOK",
+    "weworkremotely": "We Work Remotely",
+    "wttj": "Welcome to the Jungle",
+    "emploi_ma": "Emploi.ma",
+    "themuse": "The Muse",
+    "jobspy": "JobSpy",
+}
 _SENIORITY_TEXT: dict[SeniorityMatch, str] = {
     SeniorityMatch.MATCH: "Level fits",
     SeniorityMatch.UNDER: "More junior than you",
@@ -152,6 +160,11 @@ def format_salary(job: Job) -> str:
     return f"{currency}{amount}{period}"
 
 
+def source_label(name: str) -> str:
+    """Readable source name for the digest (sources such as Remotive require attribution)."""
+    return _SOURCE_LABELS.get(name) or name.replace("_", " ").title()
+
+
 def _card(entry: ScoredJob, profile_name: str) -> CardView:
     job, result = entry.job, entry.result
     short_id = job.job_id[:SHORT_ID_LEN]
@@ -165,7 +178,7 @@ def _card(entry: ScoredJob, profile_name: str) -> CardView:
         location=job.location,
         remote=_REMOTE_TEXT.get(job.remote_type, ""),
         salary=format_salary(job),
-        source=job.source,
+        source=source_label(job.source),
         posted=job.posted_at.strftime("%Y-%m-%d") if job.posted_at else "",
         summary=result.fit_summary,
         matched=list(result.matched_skills),

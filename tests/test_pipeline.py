@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Sequence
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from job_scout.interfaces import (
     Source,
     SourceHealth,
     Tier,
+    utcnow,
 )
 from job_scout.llm.cache import ScoreCache
 from job_scout.llm.mock_provider import MockProvider
@@ -180,6 +182,33 @@ def test_all_sources_failing_still_writes_an_empty_digest(loaded: LoadedProfile)
     assert "No new matching jobs" in Path(stats.digest_html).read_text(encoding="utf-8")
 
 
+def test_rerun_with_no_new_jobs_keeps_the_latest_digest(
+    loaded: LoadedProfile, demo: list[Source]
+) -> None:
+    first = run_pipeline(loaded, Settings(), sources=demo, provider=MockProvider())
+    reports = loaded.paths.reports_dir
+    latest = (reports / "latest.html").read_text(encoding="utf-8")
+    files = sorted(p.name for p in reports.iterdir())
+    assert first.digest_unchanged is False
+    second = run_pipeline(
+        loaded, Settings(), sources=demo, provider=MockProvider(), now=utcnow() + timedelta(hours=1)
+    )
+    assert second.new_jobs == 0
+    assert second.llm_calls == 0
+    assert second.digest_unchanged is True
+    assert second.digest_html == str(reports / "latest.html")
+    assert (reports / "latest.html").read_text(encoding="utf-8") == latest
+    assert sorted(p.name for p in reports.iterdir()) == files  # no empty timestamped digest
+
+
+def test_first_run_with_nothing_found_still_writes_the_empty_digest(
+    loaded: LoadedProfile,
+) -> None:
+    stats = run_pipeline(loaded, Settings(), sources=[ExplodingSource()], provider=MockProvider())
+    assert stats.digest_unchanged is False
+    assert (loaded.paths.reports_dir / "latest.html").is_file()
+
+
 def test_dry_run_writes_no_database_cache_or_real_digest(
     loaded: LoadedProfile, demo: list[Source]
 ) -> None:
@@ -232,8 +261,11 @@ def test_dry_run_sends_no_notifications(
     run_pipeline(loaded, Settings(), dry_run=True, sources=demo)
     run_pipeline(loaded, Settings(), sources=demo, provider=MockProvider(), send=False)
     assert sent == []
+    loaded.paths.db.unlink()  # forget the seen jobs so the next run has something to send
     run_pipeline(loaded, Settings(), sources=demo, provider=MockProvider(), now=None)
     assert sent == [1]
+    run_pipeline(loaded, Settings(), sources=demo, provider=MockProvider())
+    assert sent == [1]  # nothing new: no second notification
 
 
 def test_notifications_get_the_digest_entries(

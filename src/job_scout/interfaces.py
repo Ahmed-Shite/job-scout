@@ -926,6 +926,7 @@ class RunStats(BaseModel):
     cost_usd: float | None = None
     digest_html: str | None = None  # path as string
     digest_md: str | None = None
+    digest_unchanged: bool = False  # True: nothing new was scored, so latest.* was kept as is
 
 
 class Storage(Protocol):

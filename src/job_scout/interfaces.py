@@ -227,6 +227,7 @@ class ProviderName(StrEnum):
     GEMINI = "gemini"
     OPENROUTER = "openrouter"
     OLLAMA = "ollama"
+    CLAUDE_CLI = "claude-cli"  # local Claude Code CLI: uses the Claude subscription, no API key
 
 
 # --------------------------------------------------------------------------- #
@@ -274,6 +275,7 @@ DEFAULT_MODELS: Final[dict[ProviderName, str]] = {
     ProviderName.GEMINI: "gemini/gemini-2.5-flash",
     ProviderName.OPENROUTER: "openrouter/openai/gpt-4o-mini",
     ProviderName.OLLAMA: "ollama/llama3.1",
+    ProviderName.CLAUDE_CLI: "claude-cli/haiku",  # small alias: scoring many jobs spares plan limits
 }
 
 #: Environment variable holding the API key for each provider (LiteLLM names).
@@ -285,6 +287,7 @@ API_KEY_ENV_VARS: Final[dict[ProviderName, str | None]] = {
     ProviderName.GEMINI: "GEMINI_API_KEY",
     ProviderName.OPENROUTER: "OPENROUTER_API_KEY",
     ProviderName.OLLAMA: None,
+    ProviderName.CLAUDE_CLI: None,
 }
 
 
@@ -744,6 +747,7 @@ class Settings(BaseModel):
     model: str = DEFAULT_MODELS[ProviderName.MOCK]
     api_key: SecretStr | None = None
     api_base: str | None = None  # OLLAMA_API_BASE (default http://localhost:11434) or custom
+    claude_cli_path: str | None = None  # CLAUDE_CLI_PATH: the `claude` binary (default: PATH)
     max_cost_usd_per_run: float | None = Field(default=None, ge=0)  # stop scoring above this
 
     smtp_host: str | None = None

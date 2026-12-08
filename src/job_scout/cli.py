@@ -543,10 +543,13 @@ def sources(
     health = {h.name: h for h in checked}
     for name, source in found.items():
         typer.echo(f"{name:<15} {_source_state(source, enabled_for):<4} {source.description}")
-        if source.disabled_reason and not source.enabled_by_default:
+        checked_health = health.get(name)
+        # A switched-off source's health line already carries the reason: print it once.
+        reason_shown = checked_health is not None and checked_health.status is HealthStatus.DISABLED
+        if source.disabled_reason and not source.enabled_by_default and not reason_shown:
             typer.echo(f"{'':<20} off by default: {source.disabled_reason}")
         if not no_check:
-            typer.echo(f"{'':<20} health: {_health_text(health.get(name))}")
+            typer.echo(f"{'':<20} health: {_health_text(checked_health)}")
 
 
 # --------------------------------------------------------------------------- doctor

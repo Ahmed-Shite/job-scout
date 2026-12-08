@@ -497,8 +497,10 @@ def test_sources_with_health_and_profile_state(root: Path, monkeypatch: pytest.M
     result = invoke(root, "sources")
     assert result.exit_code == 0, result.output
     assert "health: ok: fine" in result.output  # remotive is on by default
-    assert "off by default: sample data" in result.output
     assert "health: off — sample data" in result.output  # demo is off: not contacted
+    assert result.output.count("sample data") == 1  # the reason is printed once
+    no_check = invoke(root, "sources", "--no-check")
+    assert "off by default:" in no_check.output  # no health line, so the reason shows here
     per_profile = invoke(root, "sources", "-p", "_example", "--no-check")
     assert per_profile.exit_code == 0
     lines = {

@@ -24,6 +24,16 @@ def _settings(
     return Settings(provider=provider, model=model, api_key=key, api_base=base)
 
 
+def test_litellm_banner_and_loggers_are_silenced(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(litellm, "suppress_debug_info", False)
+    logging.getLogger("LiteLLM").setLevel(logging.DEBUG)
+    _patch(monkeypatch, litellm.AuthenticationError("nope", llm_provider="openai", model="x"))
+    with pytest.raises(LLMError):
+        LiteLLMProvider(_settings()).complete("s", "u")
+    assert litellm.suppress_debug_info is True
+    assert logging.getLogger("LiteLLM").level == logging.WARNING
+
+
 def _fake_response(
     content: str | None = '{"ok": true}', prompt: int = 12, completion: int = 5
 ) -> Any:

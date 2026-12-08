@@ -47,6 +47,7 @@ class LiteLLMProvider:
         os.environ.setdefault(LITELLM_OFFLINE_ENV, "True")  # no cost-map download at import
         import litellm
 
+        _quiet_litellm(litellm)
         kwargs = self._request_kwargs(system, user, json_mode)
         logger.debug(
             "llm call model=%s system_chars=%d user_chars=%d json=%s",
@@ -153,6 +154,14 @@ class LiteLLMProvider:
             if secret:
                 text = text.replace(secret, "***")
         return text[:_MAX_DETAIL_CHARS]
+
+
+def _quiet_litellm(litellm: Any) -> None:
+    """Hide LiteLLM's own banner lines and keep its loggers at WARNING unless ``-v``."""
+    litellm.suppress_debug_info = True
+    if not logging.getLogger("job_scout").isEnabledFor(logging.DEBUG):
+        for name in ("LiteLLM", "LiteLLM Router", "LiteLLM Proxy", "litellm"):
+            logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def _usage_from(raw_usage: Any) -> TokenUsage:

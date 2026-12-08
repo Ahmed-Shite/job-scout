@@ -1,0 +1,87 @@
+{
+  "_note": "HAND-MADE from the public API documentation shape, not recorded. The live site answered the recording request with a Cloudflare challenge (HTTP 403), so no real response could be saved. Company and job names are fictional.",
+  "page": 0,
+  "page_count": 2,
+  "total": 16,
+  "took": 12,
+  "items": [
+    {
+      "id": 910001,
+      "name": "Backend Engineer, Payments",
+      "type": "external",
+      "model_type": "job",
+      "publication_date": "2026-12-06T10:15:00Z",
+      "short_name": "backend-engineer-payments",
+      "contents": "<p>Build and run the payment services that power our checkout.</p><ul><li>3+ years of backend experience</li><li>Strong Python or Go</li></ul><p>Flexible / Remote within Europe.</p>",
+      "refs": {
+        "landing_page": "https://www.themuse.com/jobs/examplepay/backend-engineer-payments"
+      },
+      "company": {
+        "id": 4100,
+        "name": "ExamplePay",
+        "short_name": "examplepay"
+      },
+      "locations": [
+        {"name": "Flexible / Remote"}
+      ],
+      "levels": [
+        {"name": "Mid Level", "short_name": "mid"}
+      ],
+      "categories": [
+        {"name": "Software Engineer"},
+        {"name": "Data and Analytics"}
+      ]
+    },
+    {
+      "id": 910002,
+      "name": "Data Analyst",
+      "type": "external",
+      "model_type": "job",
+      "publication_date": "2026-12-05T08:00:00Z",
+      "short_name": "data-analyst",
+      "contents": "<p>Turn product data into clear reports for the operations team.</p>",
+      "refs": {
+        "landing_page": "https://www.themuse.com/jobs/northwind-demo/data-analyst"
+      },
+      "company": {
+        "id": 4101,
+        "name": "Northwind Demo",
+        "short_name": "northwind-demo"
+      },
+      "locations": [
+        {"name": "Paris, France"}
+      ],
+      "levels": [
+        {"name": "Entry Level", "short_name": "entry"}
+      ],
+      "categories": [
+        {"name": "Data Science"}
+      ]
+    },
+    {
+      "id": 910003,
+      "name": "Platform Engineer",
+      "type": "external",
+      "model_type": "job",
+      "publication_date": "not a date",
+      "short_name": "platform-engineer",
+      "contents": "<p>Run our Kubernetes clusters.</p>",
+      "refs": {
+        "landing_page": "https://www.themuse.com/jobs/sample-cloud/platform-engineer"
+      },
+      "company": {
+        "id": 4102,
+        "name": "Sample Cloud",
+        "short_name": "sample-cloud"
+      },
+      "locations": [
+        {"name": "Berlin, Germany"},
+        {"name": "Remote"}
+      ],
+      "levels": [],
+      "categories": [
+        {"name": "IT"}
+      ]
+    }
+  ]
+}

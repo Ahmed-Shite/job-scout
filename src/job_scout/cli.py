@@ -18,22 +18,31 @@ from typing import Annotated, ParamSpec
 import typer
 
 from job_scout import __version__
+from job_scout.apply import flow as apply_flow
+from job_scout.apply.answers import load_answers
+from job_scout.apply.models import ApplicationPlan
+from job_scout.apply.plan_text import terminal_lines
+from job_scout.apply.session import SessionIO
 from job_scout.config import load_settings
 from job_scout.doctor import DoctorCheck, run_doctor
 from job_scout.interfaces import (
     HealthStatus,
+    Job,
     JobQuery,
     JobRecord,
     JobScoutError,
     JobStatus,
+    LoadedProfile,
     ProfileError,
     ProfilePaths,
     RunStats,
     ScoredJob,
+    ScoreResult,
     Settings,
     Source,
     SourceHealth,
     Storage,
+    utcnow,
 )
 from job_scout.llm import get_provider
 from job_scout.llm.cost import UsageTracker
@@ -50,7 +59,8 @@ from job_scout.profile_loader import (
 from job_scout.report import latest_digest
 from job_scout.sources.registry import check_health, discover_sources, is_enabled
 from job_scout.storage import SQLiteStorage
-from job_scout.tailor import tailor_job, write_tailored
+from job_scout.tailor import TailoredFiles, TailoredPackage, find_existing_package, tailor_package
+from job_scout.tailor_render import default_pdf_renderer
 
 logger = logging.getLogger(__name__)
 
@@ -224,6 +234,7 @@ def init(
     typer.echo(f"  3. Choose an AI in {path / '.env'} (the default 'mock' gives fake scores)")
     typer.echo(f"  4. Check the setup:  job-scout doctor --profile {name}")
     typer.echo(f"  5. Run it:           job-scout run --profile {name}")
+    typer.echo(f"  Later, for `job-scout apply`: fill in {path / 'answers.yaml'} (stays private).")
 
 
 # --------------------------------------------------------------------------- run
@@ -449,6 +460,60 @@ def mark(
     typer.echo(f"Marked {full_id[:8]}{title} as {new_status.value}")
 
 
+def _load_job(storage: Storage, job_id: str) -> tuple[str, Job, ScoreResult | None]:
+    """Resolve an id or prefix; return the full id, the job and its latest score (if any)."""
+    full_id = _resolve(storage, job_id)
+    job = storage.get_job(full_id)
+    if job is None:  # pragma: no cover - resolve_job_id guarantees the job exists
+        raise ProfileError(f"Job {job_id!r} disappeared from the database.")
+    scored = storage.get_score(full_id)
+    return full_id, job, scored.result if scored is not None else None
+
+
+def _tailor_and_report(
+    job: Job, loaded: LoadedProfile, settings: Settings, score: ScoreResult | None
+) -> TailoredPackage:
+    """Run the tailor step, print where everything went and any warnings."""
+    provider = get_provider(settings)
+    try:
+        package = tailor_package(job, loaded, provider, score, renderer=default_pdf_renderer())
+    except OSError as exc:
+        raise JobScoutError(f"Could not write the tailored files: {exc}") from exc
+    tracker = UsageTracker()
+    for response in package.responses:
+        tracker.record(response)
+    _print_package(package)
+    typer.echo(tracker.summary_line(provider.model))
+    return package
+
+
+def _print_package(package: TailoredPackage) -> None:
+    files = package.files
+    typer.echo(f"Tailored files saved in: {files.folder}")
+    for label, path in (
+        ("CV (Markdown)", files.cv_md),
+        ("CV (print page)", files.cv_html),
+        ("CV (PDF)", files.cv_pdf),
+        ("Cover letter", files.letter_md),
+        ("Cover letter (PDF)", files.letter_pdf),
+        ("Notes", files.notes_md),
+    ):
+        if path is not None:
+            typer.echo(f"  {label:<20} {path}")
+    if package.pdf_message:
+        typer.echo(package.pdf_message, err=True)
+    if not package.ai_used:
+        typer.echo("No AI rewrite happened (mock provider): cv.md is a copy of your CV.")
+    else:
+        typer.echo("It is an AI draft: review and fact-check it before sending anything.")
+    if package.findings:
+        typer.echo(
+            f"Warning: {len(package.findings)} item(s) in the tailored CV were not found in "
+            "your CV. See 'Check: not found in your CV' in notes.md.",
+            err=True,
+        )
+
+
 @app.command()
 @_guarded
 def tailor(
@@ -456,28 +521,144 @@ def tailor(
     job_id: Annotated[str, typer.Argument(help="Job id or unique prefix (4+ chars).")],
     profile: ProfileReq,
 ) -> None:
-    """Draft a tailored CV summary and cover letter for a job."""
+    """Write a tailored CV (PDF), cover letter and notes for a job."""
     loaded = load_profile(profile, _root_dir(ctx))
     settings = _load_settings_for(loaded.paths)
     with _open_existing_db(loaded.paths, profile) as storage:
-        full_id = _resolve(storage, job_id)
-        job = storage.get_job(full_id)
-        scored = storage.get_score(full_id)
-    if job is None:  # pragma: no cover - resolve_job_id guarantees the job exists
-        raise ProfileError(f"Job {job_id!r} disappeared from the database.")
-    provider = get_provider(settings)
-    markdown, response = tailor_job(
-        job, loaded, provider, scored.result if scored is not None else None
-    )
+        _, job, score = _load_job(storage, job_id)
+    _tailor_and_report(job, loaded, settings, score)
+
+
+# --------------------------------------------------------------------------- apply
+
+
+def _wait_for_enter(message: str) -> None:
+    """Show a message and wait for Enter (a closed terminal counts as Enter)."""
+    typer.echo(message)
     try:
-        path = write_tailored(markdown, loaded.paths.reports_dir, job)
-    except OSError as exc:
-        raise JobScoutError(f"Could not write the draft: {exc}") from exc
+        input()
+    except EOFError:
+        return
+
+
+def _session_io() -> SessionIO:
+    def show(plan: ApplicationPlan) -> None:
+        for line in terminal_lines(plan):
+            typer.echo(line)
+
+    return SessionIO(say=typer.echo, pause=_wait_for_enter, show_plan=show)
+
+
+def _package_for(
+    job: Job, loaded: LoadedProfile, settings: Settings, score: ScoreResult | None
+) -> TailoredFiles:
+    """The newest tailored folder for the job; it is created first if there is none."""
+    existing = find_existing_package(loaded.paths.reports_dir, job.job_id)
+    if existing is not None:
+        typer.echo(f"Using the tailored files already in {existing.folder}")
+        return existing
+    return _tailor_and_report(job, loaded, settings, score).files
+
+
+def _mark_applied(storage: Storage, job_id: str) -> None:
+    today = utcnow().strftime("%Y-%m-%d")
+    storage.set_status(job_id, JobStatus.APPLIED, f"applied {today} (job-scout apply)")
+    typer.echo(f"Marked as applied on {today}.")
+
+
+def _apply_one(
+    storage: Storage,
+    loaded: LoadedProfile,
+    settings: Settings,
+    job_id: str,
+    *,
+    offline: bool,
+) -> None:
+    _, job, score = _load_job(storage, job_id)
+    typer.echo(f"{job.title} at {job.company}")
+    files = _package_for(job, loaded, settings, score)
+    provider = get_provider(settings)
+    outcome = apply_flow.run_apply(
+        job,
+        loaded,
+        files,
+        provider,
+        load_answers(loaded.paths.answers),
+        no_browser=offline,
+        factory=apply_flow.default_driver_factory,
+        io=_session_io(),
+    )
+    typer.echo(f"Plan saved: {outcome.plan_path}")
     tracker = UsageTracker()
-    tracker.record(response)
-    typer.echo(f"Draft saved: {path}")
-    typer.echo("It is an AI draft: review and fact-check it before sending anything.")
-    typer.echo(tracker.summary_line(provider.model))
+    for response in outcome.responses:
+        tracker.record(response)
+    if outcome.responses:
+        typer.echo(tracker.summary_line(provider.model))
+    if not outcome.opened_browser:
+        typer.echo("Nothing was opened and nothing was sent.")
+        return
+    if typer.confirm("Did you submit it?", default=False):
+        _mark_applied(storage, job.job_id)
+    else:
+        typer.echo("Status left unchanged.")
+
+
+def _shortlisted_ids(storage: Storage) -> list[str]:
+    query = JobQuery(statuses=[JobStatus.SHORTLISTED], scored_only=False, limit=200)
+    return [record.job.job_id for record in storage.list_jobs(query)]
+
+
+@app.command()
+@_guarded
+def apply(
+    ctx: typer.Context,
+    profile: ProfileReq,
+    job_id: Annotated[
+        str | None, typer.Argument(help="Job id or unique prefix (4+ chars).")
+    ] = None,
+    no_browser: Annotated[
+        bool, typer.Option("--no-browser", help="Only write application_plan.md; open nothing.")
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Same as --no-browser: plan only.")
+    ] = False,
+    shortlisted: Annotated[
+        bool, typer.Option("--shortlisted", help="Go through all shortlisted jobs, one by one.")
+    ] = False,
+) -> None:
+    """Prepare an application: tailored CV, then fill the form for you to check and submit."""
+    if (job_id is None) == (not shortlisted):
+        raise JobScoutError(
+            "Give either a job id or --shortlisted.",
+            hint=f"Example: job-scout apply <job-id> --profile {profile}",
+        )
+    offline = no_browser or dry_run
+    if not offline:
+        apply_flow.ensure_extra()
+    loaded = load_profile(profile, _root_dir(ctx))
+    settings = _load_settings_for(loaded.paths)
+    load_answers(loaded.paths.answers)  # fail early with a clear message
+    with _open_existing_db(loaded.paths, profile) as storage:
+        if job_id is not None:
+            _apply_one(storage, loaded, settings, job_id, offline=offline)
+            return
+        _apply_shortlisted(storage, loaded, settings, offline=offline)
+
+
+def _apply_shortlisted(
+    storage: Storage, loaded: LoadedProfile, settings: Settings, *, offline: bool
+) -> None:
+    ids = _shortlisted_ids(storage)
+    if not ids:
+        typer.echo("No shortlisted jobs. Mark one with: job-scout mark <job-id> shortlisted")
+        return
+    for position, current in enumerate(ids, start=1):
+        job = storage.get_job(current)
+        label = f"{job.title} at {job.company}" if job else current[:8]
+        if not typer.confirm(f"[{position}/{len(ids)}] Open the application for {label}?"):
+            typer.echo("Skipped.")
+            continue
+        _apply_one(storage, loaded, settings, current, offline=offline)
 
 
 # --------------------------------------------------------------------------- sources

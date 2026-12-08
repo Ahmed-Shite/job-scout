@@ -1,0 +1,129 @@
+[
+  {
+    "key": "f:nom",
+    "label": "Nom",
+    "kind": "text",
+    "name": "nom",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:prenom",
+    "label": "Prénom",
+    "kind": "text",
+    "name": "prenom",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:mail",
+    "label": "Adresse e-mail",
+    "kind": "email",
+    "name": "mail",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:tel",
+    "label": "Téléphone portable",
+    "kind": "tel",
+    "name": "tel",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:ville",
+    "label": "Ville",
+    "kind": "text",
+    "name": "ville",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:pays",
+    "label": "Pays",
+    "kind": "select",
+    "name": "pays",
+    "options": [
+      "France",
+      "Maroc",
+      "Morocco"
+    ],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:cv",
+    "label": "CV",
+    "kind": "file",
+    "name": "cv",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:lm",
+    "label": "Lettre de motivation",
+    "kind": "file",
+    "name": "lm",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:motiv",
+    "label": "Pourquoi souhaitez-vous rejoindre Exemple SA ?",
+    "kind": "textarea",
+    "name": "motiv",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:preavis",
+    "label": "Préavis",
+    "kind": "text",
+    "name": "preavis",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:autor",
+    "label": "Etes-vous autorisé à travailler en France ?",
+    "kind": "select",
+    "name": "autor",
+    "options": [
+      "Oui",
+      "Non"
+    ],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:casier",
+    "label": "Avez-vous un casier judiciaire ?",
+    "kind": "select",
+    "name": "casier",
+    "options": [
+      "Oui",
+      "Non"
+    ],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:rgpd",
+    "label": "J'accepte la politique de confidentialité (RGPD)",
+    "kind": "checkbox",
+    "name": "rgpd",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  }
+]

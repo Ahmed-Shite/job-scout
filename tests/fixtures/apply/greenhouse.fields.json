@@ -1,0 +1,151 @@
+[
+  {
+    "key": "f:job_application[first_name]",
+    "label": "First Name *",
+    "kind": "text",
+    "name": "job_application[first_name]",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[last_name]",
+    "label": "Last Name *",
+    "kind": "text",
+    "name": "job_application[last_name]",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[email]",
+    "label": "Email *",
+    "kind": "email",
+    "name": "job_application[email]",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[phone]",
+    "label": "Phone",
+    "kind": "tel",
+    "name": "job_application[phone]",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[resume]",
+    "label": "Resume/CV *",
+    "kind": "file",
+    "name": "job_application[resume]",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[cover_letter]",
+    "label": "Cover Letter",
+    "kind": "file",
+    "name": "job_application[cover_letter]",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[answers][linkedin]",
+    "label": "LinkedIn Profile",
+    "kind": "text",
+    "name": "job_application[answers][linkedin]",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[answers][website]",
+    "label": "Website",
+    "kind": "text",
+    "name": "job_application[answers][website]",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[answers][auth]",
+    "label": "Are you legally authorized to work in France? *",
+    "kind": "select",
+    "name": "job_application[answers][auth]",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[answers][sponsor]",
+    "label": "Will you now or in the future require sponsorship for employment visa status? *",
+    "kind": "select",
+    "name": "job_application[answers][sponsor]",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[answers][why]",
+    "label": "Why do you want to work at Example Corp? *",
+    "kind": "textarea",
+    "name": "job_application[answers][why]",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[answers][hear]",
+    "label": "How did you hear about this job?",
+    "kind": "text",
+    "name": "job_application[answers][hear]",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[gender]",
+    "label": "Gender",
+    "kind": "select",
+    "name": "job_application[gender]",
+    "options": [
+      "Female",
+      "Male",
+      "Decline to self-identify"
+    ],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:job_application[disability]",
+    "label": "Disability status",
+    "kind": "select",
+    "name": "job_application[disability]",
+    "options": [
+      "Yes, I have a disability",
+      "No, I do not have a disability",
+      "I do not want to answer"
+    ],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:consent",
+    "label": "I agree to the processing of my personal data (privacy policy)",
+    "kind": "checkbox",
+    "name": "consent",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  }
+]

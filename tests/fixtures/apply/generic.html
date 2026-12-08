@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Candidature - Exemple SA (fictif)</title>
+<style>body{font:15px/1.4 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px}
+p.r{margin:14px 0}label{display:block;font-weight:600;margin-bottom:4px}input[type=text],input[type=email],input[type=tel],select,textarea{width:100%;padding:7px;font:inherit;box-sizing:border-box}</style></head>
+<body>
+<h1>Ingenieur backend</h1>
+<p>Exemple SA (fictif), Paris. Formulaire de candidature maison, en francais.</p>
+<!-- A hand-made French company form. Fictional. -->
+<form method="post" action="/submitted/generic" enctype="multipart/form-data">
+  <p class="r"><label for="nom">Nom</label><input type="text" id="nom" name="nom"></p>
+  <p class="r"><label for="prenom">Prénom</label><input type="text" id="prenom" name="prenom"></p>
+  <p class="r"><label for="mail">Adresse e-mail</label><input type="email" id="mail" name="mail"></p>
+  <p class="r"><label for="tel">Téléphone portable</label><input type="tel" id="tel" name="tel"></p>
+  <p class="r"><label for="ville">Ville</label><input type="text" id="ville" name="ville"></p>
+  <p class="r"><label for="pays">Pays</label><select id="pays" name="pays"><option value="">Choisir</option><option>France</option><option>Maroc</option><option>Morocco</option></select></p>
+  <p class="r"><label for="cv">CV</label><input type="file" id="cv" name="cv"></p>
+  <p class="r"><label for="lm">Lettre de motivation</label><input type="file" id="lm" name="lm"></p>
+  <p class="r"><label for="motiv">Pourquoi souhaitez-vous rejoindre Exemple SA ?</label><textarea id="motiv" name="motiv" rows="5"></textarea></p>
+  <p class="r"><label for="preavis">Préavis</label><input type="text" id="preavis" name="preavis"></p>
+  <p class="r"><label for="autor">Etes-vous autorisé à travailler en France ?</label><select id="autor" name="autor"><option value="">Choisir</option><option>Oui</option><option>Non</option></select></p>
+  <p class="r"><label for="casier">Avez-vous un casier judiciaire ?</label><select id="casier" name="casier"><option value="">Choisir</option><option>Oui</option><option>Non</option></select></p>
+  <p class="r"><label><input type="checkbox" name="rgpd" value="1"> J'accepte la politique de confidentialité (RGPD)</label></p>
+  <p><button type="submit">Envoyer ma candidature</button></p>
+</form>
+</body></html>

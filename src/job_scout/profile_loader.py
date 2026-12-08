@@ -184,6 +184,8 @@ def _copy_example_files(example: Path, target: Path) -> None:
     (target / "profile.yaml").write_text(enable_live_sources(yaml_text), encoding="utf-8")
     shutil.copyfile(example / "cv.md", target / "cv.md")
     shutil.copyfile(example / ".env.example", target / ".env")
+    if (example / "answers.yaml").is_file():  # optional: only `job-scout apply` needs it
+        shutil.copyfile(example / "answers.yaml", target / "answers.yaml")
 
 
 def init_profile(name: str, profiles_root: Path) -> Path:

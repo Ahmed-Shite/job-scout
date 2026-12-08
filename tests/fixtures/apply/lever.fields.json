@@ -1,0 +1,113 @@
+[
+  {
+    "key": "f:resume",
+    "label": "Resume/CV",
+    "kind": "file",
+    "name": "resume",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:name",
+    "label": "Full name",
+    "kind": "text",
+    "name": "name",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:email",
+    "label": "Email",
+    "kind": "email",
+    "name": "email",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:phone",
+    "label": "Phone",
+    "kind": "tel",
+    "name": "phone",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:location",
+    "label": "Current location",
+    "kind": "text",
+    "name": "location",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:org",
+    "label": "Current company",
+    "kind": "text",
+    "name": "org",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:urls[LinkedIn]",
+    "label": "LinkedIn URL",
+    "kind": "url",
+    "name": "urls[LinkedIn]",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:urls[GitHub]",
+    "label": "GitHub URL",
+    "kind": "url",
+    "name": "urls[GitHub]",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:urls[Portfolio]",
+    "label": "Portfolio URL",
+    "kind": "url",
+    "name": "urls[Portfolio]",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:comments",
+    "label": "Additional information",
+    "kind": "textarea",
+    "name": "comments",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:pronouns",
+    "label": "Pronouns",
+    "kind": "text",
+    "name": "pronouns",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:relocate",
+    "label": "Are you willing to relocate?",
+    "kind": "radio",
+    "name": "relocate",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "placeholder": ""
+  }
+]

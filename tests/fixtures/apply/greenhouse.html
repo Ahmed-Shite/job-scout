@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Backend Engineer - Example Corp (fictional)</title>
+<style>body{font:15px/1.4 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px}
+label{display:block;font-weight:600;margin:14px 0 4px}input[type=text],input[type=email],input[type=tel],select,textarea{width:100%;padding:7px;font:inherit;box-sizing:border-box}
+fieldset{border:0;padding:0;margin:14px 0}legend{font-weight:600}.hint{font-weight:400;color:#555}</style></head>
+<body>
+<h1>Backend Engineer</h1>
+<p>Example Corp (fictional). Remote, Europe.</p>
+<h2>Apply for this job</h2>
+<!-- Mimics a Greenhouse hosted application form. Fictional. The form posts to /submitted, which the test server logs. -->
+<form method="post" action="/submitted/greenhouse" enctype="multipart/form-data">
+  <label for="first_name">First Name *</label>
+  <input type="text" id="first_name" name="job_application[first_name]" required>
+  <label for="last_name">Last Name *</label>
+  <input type="text" id="last_name" name="job_application[last_name]" required>
+  <label for="email">Email *</label>
+  <input type="email" id="email" name="job_application[email]" required>
+  <label for="phone">Phone</label>
+  <input type="tel" id="phone" name="job_application[phone]">
+  <label for="resume">Resume/CV *</label>
+  <input type="file" id="resume" name="job_application[resume]" required>
+  <label for="cover_letter">Cover Letter</label>
+  <input type="file" id="cover_letter" name="job_application[cover_letter]">
+  <label for="q_linkedin">LinkedIn Profile</label>
+  <input type="text" id="q_linkedin" name="job_application[answers][linkedin]">
+  <label for="q_website">Website</label>
+  <input type="text" id="q_website" name="job_application[answers][website]">
+  <label for="q_auth">Are you legally authorized to work in France? *</label>
+  <select id="q_auth" name="job_application[answers][auth]" required>
+    <option value="">Please select</option><option>Yes</option><option>No</option>
+  </select>
+  <label for="q_sponsor">Will you now or in the future require sponsorship for employment visa status? *</label>
+  <select id="q_sponsor" name="job_application[answers][sponsor]" required>
+    <option value="">Please select</option><option>Yes</option><option>No</option>
+  </select>
+  <label for="q_why">Why do you want to work at Example Corp? *</label>
+  <textarea id="q_why" name="job_application[answers][why]" rows="5" required></textarea>
+  <label for="q_hear">How did you hear about this job?</label>
+  <input type="text" id="q_hear" name="job_application[answers][hear]">
+  <h3>Voluntary self-identification</h3>
+  <label for="gender">Gender</label>
+  <select id="gender" name="job_application[gender]"><option value="">Please select</option><option>Female</option><option>Male</option><option>Decline to self-identify</option></select>
+  <label for="disability">Disability status</label>
+  <select id="disability" name="job_application[disability]"><option value="">Please select</option><option>Yes, I have a disability</option><option>No, I do not have a disability</option><option>I do not want to answer</option></select>
+  <label><input type="checkbox" name="consent" value="1"> I agree to the processing of my personal data (privacy policy)</label>
+  <p><button type="submit">Submit application</button></p>
+</form>
+</body></html>

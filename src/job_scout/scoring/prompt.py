@@ -136,7 +136,7 @@ language. Keep each list item short (a skill name or one short phrase).
 
 _OWN_TAGS = re.compile(
     r"<\s*/?\s*(candidate_cv|preferences|job_posting|previous_answer"
-    r"|cv|candidate_preferences|fit_assessment)\s*>",
+    r"|cv|candidate_preferences|fit_assessment|application_question)\s*>",
     re.IGNORECASE,
 )
 

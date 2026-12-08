@@ -31,6 +31,7 @@ dependencies = [
 
 [project.optional-dependencies]
 jobspy = ["python-jobspy>=1.1"]
+apply = ["playwright>=1.45"]
 
 [project.scripts]
 job-scout = "job_scout.cli:main"
@@ -75,6 +76,8 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 # interfaces.py is the frozen contract owned by WP-arch; it has two lines just
 # over 100 characters and must not be edited by the skeleton.
 "src/job_scout/interfaces.py" = ["E501"]
+# browser.py holds JavaScript snippets as strings; wrapping them would hurt readability.
+"src/job_scout/apply/browser.py" = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["job_scout"]
@@ -87,7 +90,7 @@ files = ["src"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["litellm", "litellm.*", "jobspy", "jobspy.*"]
+module = ["litellm", "litellm.*", "jobspy", "jobspy.*", "playwright", "playwright.*"]
 ignore_missing_imports = true
 
 [tool.pydantic-mypy]

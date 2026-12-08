@@ -13,8 +13,10 @@ from typing import Literal
 
 import httpx
 
+from job_scout.apply.answers import is_example_answers, load_answers
 from job_scout.config import load_settings
 from job_scout.interfaces import (
+    ApplyError,
     JobScoutError,
     ProfileError,
     ProfilePaths,
@@ -119,6 +121,49 @@ def _check_jobspy() -> DoctorCheck:
         "python-jobspy is not installed, so the jobspy source is off. "
         "Optional: install with `uv sync --extra jobspy`.",
     )
+
+
+def _check_apply() -> DoctorCheck:
+    """Warn-only: the optional apply assistant needs Playwright and its Chromium."""
+    from job_scout.apply.browser import INSTALL_HINT, chromium_installed, playwright_available
+
+    if not playwright_available():
+        return DoctorCheck(
+            "apply extra",
+            "warn",
+            f"Playwright is not installed, so `job-scout apply` cannot open a browser. "
+            f"Optional: {INSTALL_HINT}",
+        )
+    if not chromium_installed():
+        return DoctorCheck(
+            "apply extra",
+            "warn",
+            "Playwright is installed but Chromium is not. Fix: uv run playwright install chromium",
+        )
+    return DoctorCheck("apply extra", "ok", "Playwright and Chromium are installed")
+
+
+def _check_answers(paths: ProfilePaths, name: str) -> DoctorCheck:
+    label = f"{name}: answers.yaml"
+    if not paths.answers.is_file():
+        return DoctorCheck(
+            label,
+            "warn",
+            "not found (only `job-scout apply` needs it). Fix: copy "
+            f"profiles/{EXAMPLE_PROFILE}/answers.yaml to {paths.answers} and edit it.",
+        )
+    example = paths.root.parent / EXAMPLE_PROFILE / "answers.yaml"
+    if name != EXAMPLE_PROFILE and is_example_answers(paths.answers, example):
+        return DoctorCheck(
+            label,
+            "warn",
+            f"still the fictional example answers. Fix: put your own details in {paths.answers}.",
+        )
+    try:
+        load_answers(paths.answers)
+    except ApplyError as exc:
+        return DoctorCheck(label, "fail", _one_line(exc))
+    return DoctorCheck(label, "ok", "valid")
 
 
 def _check_sqlite() -> DoctorCheck:
@@ -314,6 +359,7 @@ def _check_profile(
         checks.append(remote_warning)
     checks.append(_check_cv(paths, name))
     checks.append(_check_env_file(paths, name))
+    checks.append(_check_answers(paths, name))
     settings, settings_check = _load_settings_check(paths, name)
     checks.append(settings_check)
     checks.append(_check_writable(paths, name))
@@ -343,7 +389,9 @@ def run_doctor(
         profile_checks.extend(found)
         first_settings = first_settings or settings
     checks.append(_check_litellm(first_settings))
-    checks.extend([_check_jobspy(), _check_sqlite(), _check_profiles_root(profiles_root)])
+    checks.extend(
+        [_check_jobspy(), _check_apply(), _check_sqlite(), _check_profiles_root(profiles_root)]
+    )
     if not names and profiles_root.is_dir():
         checks.append(
             DoctorCheck("profiles", "warn", "No profiles yet. Fix: job-scout init <yourname>")

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>
+@page { size: A4; margin: 15mm 17mm; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  margin: 0;
+  color: #1b1b1b;
+  background: #fff;
+  font: 9.8pt/1.42 "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif;
+  font-kerning: normal;
+  hyphens: manual;
+}
+.sheet { max-width: 176mm; margin: 0 auto; }
+@media screen {
+  body { background: #e9e9e6; padding: 24px 0; }
+  .sheet { background: #fff; width: 210mm; max-width: 100%; padding: 15mm 17mm; }
+}
+h1 { margin: 0 0 3pt; font-size: 21pt; line-height: 1.15; font-weight: 650; letter-spacing: -0.01em; }
+h2 {
+  margin: 13pt 0 5pt;
+  padding-bottom: 2pt;
+  border-bottom: 0.5pt solid #b9b9b6;
+  font-size: 8.8pt;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  break-after: avoid;
+}
+h3 { margin: 8pt 0 2pt; font-size: 10pt; font-weight: 650; break-after: avoid; }
+p { margin: 0 0 4pt; orphans: 2; widows: 2; }
+.cv .head p { margin: 0; color: #4a4a48; font-size: 9.5pt; }
+.cv .head p + p { margin-top: 1pt; }
+.cv section p > strong:only-child { font-size: 10pt; }
+ul { margin: 1pt 0 6pt; padding-left: 4.4mm; }
+li { margin: 0 0 1.8pt; break-inside: avoid; }
+li::marker { color: #6b6b68; }
+a { color: inherit; text-decoration: none; border-bottom: 0.5pt solid #9a9a96; }
+section { break-inside: auto; }
+hr { border: 0; border-top: 0.5pt solid #b9b9b6; margin: 8pt 0; }
+.letter p { margin: 0 0 8pt; font-size: 10.4pt; line-height: 1.5; }
+.letter h1 { font-size: 15pt; }
+</style>
+</head>
+<body>
+{% macro spans(items, soft=false) -%}
+{%- for s in items -%}
+{%- if s.kind == "strong" %}<strong>{{ s.text }}</strong>
+{%- elif s.kind == "em" %}<em>{{ s.text }}</em>
+{%- elif s.kind == "link" %}<a href="{{ s.href }}">{{ s.text }}</a>
+{%- elif s.kind == "br" %}{% if soft %} {% else %}<br>{% endif %}
+{%- else %}{{ s.text }}{% endif -%}
+{%- endfor -%}
+{%- endmacro %}
+{% macro block(b, soft=false) -%}
+{%- if b.kind == "h1" %}<h1>{{ spans(b.spans) }}</h1>
+{%- elif b.kind == "h2" %}<h2>{{ spans(b.spans) }}</h2>
+{%- elif b.kind == "h3" %}<h3>{{ spans(b.spans) }}</h3>
+{%- elif b.kind == "ul" %}<ul>
+{%- for item in b.items %}<li>{{ spans(item) }}</li>{% endfor -%}
+</ul>
+{%- elif b.kind == "hr" %}<hr>
+{%- else %}<p>{{ spans(b.spans, soft) }}</p>{% endif %}
+{%- endmacro %}
+<main class="sheet {{ kind }}">
+<header class="head">
+{% for b in document.header %}
+{{ block(b) }}
+{% endfor %}
+</header>
+{% for s in document.sections %}
+<section>
+<h2>{{ spans(s.title) }}</h2>
+{% for b in s.blocks %}
+{{ block(b, true) }}
+{% endfor %}
+</section>
+{% endfor %}
+</main>
+</body>
+</html>

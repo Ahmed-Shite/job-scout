@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Data Engineer - Example Labs (fictional)</title>
+<style>body{font:15px/1.4 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px}
+.field{margin:14px 0}label,.lbl{display:block;font-weight:600;margin-bottom:4px}input[type=text],input[type=email],input[type=tel],input[type=url],textarea{width:100%;padding:7px;font:inherit;box-sizing:border-box}</style></head>
+<body>
+<h1>Data Engineer</h1>
+<p>Example Labs (fictional) - Paris or remote.</p>
+<!-- Mimics a Lever application form. Fictional. -->
+<form method="post" action="/submitted/lever" enctype="multipart/form-data">
+  <div class="field"><label for="resume">Resume/CV</label><input type="file" id="resume" name="resume"></div>
+  <div class="field"><label for="name">Full name</label><input type="text" id="name" name="name" required></div>
+  <div class="field"><label for="email">Email</label><input type="email" id="email" name="email" required></div>
+  <div class="field"><label for="phone">Phone</label><input type="tel" id="phone" name="phone"></div>
+  <div class="field"><label for="location">Current location</label><input type="text" id="location" name="location"></div>
+  <div class="field"><label for="org">Current company</label><input type="text" id="org" name="org"></div>
+  <div class="field"><label for="linkedin">LinkedIn URL</label><input type="url" id="linkedin" name="urls[LinkedIn]"></div>
+  <div class="field"><label for="github">GitHub URL</label><input type="url" id="github" name="urls[GitHub]"></div>
+  <div class="field"><label for="portfolio">Portfolio URL</label><input type="url" id="portfolio" name="urls[Portfolio]"></div>
+  <div class="field"><label for="comments">Additional information</label><textarea id="comments" name="comments" rows="4"></textarea></div>
+  <div class="field"><label for="pronouns">Pronouns</label><input type="text" id="pronouns" name="pronouns"></div>
+  <div class="field"><span class="lbl">Are you willing to relocate?</span>
+    <label><input type="radio" name="relocate" value="yes"> Yes</label>
+    <label><input type="radio" name="relocate" value="no"> No</label></div>
+  <p><button type="submit">Submit application</button></p>
+</form>
+</body></html>

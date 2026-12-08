@@ -1,0 +1,104 @@
+[
+  {
+    "key": "f:firstname",
+    "label": "First name",
+    "kind": "text",
+    "name": "firstname",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:lastname",
+    "label": "Last name",
+    "kind": "text",
+    "name": "lastname",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:email",
+    "label": "Email",
+    "kind": "email",
+    "name": "email",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:phone",
+    "label": "Phone",
+    "kind": "tel",
+    "name": "phone",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:address",
+    "label": "Address",
+    "kind": "text",
+    "name": "address",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:resume",
+    "label": "Resume",
+    "kind": "file",
+    "name": "resume",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:cover_letter",
+    "label": "Cover letter",
+    "kind": "textarea",
+    "name": "cover_letter",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:qa_1",
+    "label": "Why do you want to work here?",
+    "kind": "textarea",
+    "name": "qa_1",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:qa_2",
+    "label": "What is your notice period?",
+    "kind": "text",
+    "name": "qa_2",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:qa_3",
+    "label": "Do you have the right to work in Morocco?",
+    "kind": "select",
+    "name": "qa_3",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:qa_4",
+    "label": "Date of birth",
+    "kind": "text",
+    "name": "qa_4",
+    "options": [],
+    "required": false,
+    "placeholder": "DD/MM/YYYY"
+  }
+]

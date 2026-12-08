@@ -21,6 +21,14 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _no_playwright(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Doctor tests never start Playwright, whether or not the extra is installed."""
+    from job_scout.apply import browser
+
+    monkeypatch.setattr(browser, "playwright_available", lambda: False)
+
+
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
     """A profiles root with a clean copy of ``_example``."""
@@ -293,3 +301,54 @@ def test_remote_from_not_needed_without_remote_jobs(root: Path) -> None:
     data["remote_types"] = ["onsite", "hybrid"]
     path.write_text(yaml.safe_dump(data), encoding="utf-8")
     assert "amy: remote_from" not in _by_name(run_doctor(root, "amy", check_network=False))
+
+
+# --------------------------------------------------------------------------- apply assistant
+
+
+def test_apply_extra_missing_is_only_a_warning(root: Path) -> None:
+    check = _by_name(run_doctor(root, "_example", check_network=False))["apply extra"]
+    assert check.status == "warn"
+    assert "uv sync --extra apply && uv run playwright install chromium" in check.message
+
+
+def test_apply_extra_without_chromium_warns(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from job_scout.apply import browser
+
+    monkeypatch.setattr(browser, "playwright_available", lambda: True)
+    monkeypatch.setattr(browser, "chromium_installed", lambda: False)
+    check = _by_name(run_doctor(root, "_example", check_network=False))["apply extra"]
+    assert check.status == "warn" and "playwright install chromium" in check.message
+
+
+def test_apply_extra_fully_installed_is_ok(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from job_scout.apply import browser
+
+    monkeypatch.setattr(browser, "playwright_available", lambda: True)
+    monkeypatch.setattr(browser, "chromium_installed", lambda: True)
+    assert _by_name(run_doctor(root, "_example", check_network=False))["apply extra"].status == "ok"
+
+
+def test_answers_yaml_states(root: Path) -> None:
+    example = root / "_example" / "answers.yaml"
+    shutil.copyfile(REPO_ROOT / "profiles" / "_example" / "answers.yaml", example)
+    amy = _make_profile(root)
+    (amy / "cv.md").write_text("My own CV.\n", encoding="utf-8")
+    label = "amy: answers.yaml"
+
+    def state() -> DoctorCheck:
+        return _by_name(run_doctor(root, "amy", check_network=False))[label]
+
+    assert "still the fictional example" in state().message and state().status == "warn"
+    (amy / "answers.yaml").write_text(
+        "full_name: Amy Real\nemail: amy@example.org\n", encoding="utf-8"
+    )
+    assert state().status == "ok"
+    (amy / "answers.yaml").write_text("full_name: Amy\nbogus: 1\n", encoding="utf-8")
+    assert state().status == "fail"
+    (amy / "answers.yaml").unlink()
+    assert state().status == "warn" and "not found" in state().message
+    assert (
+        _by_name(run_doctor(root, "_example", check_network=False))["_example: answers.yaml"].status
+        == "ok"
+    )

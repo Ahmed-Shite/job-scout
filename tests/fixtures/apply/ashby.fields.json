@@ -1,0 +1,77 @@
+[
+  {
+    "key": "f:_systemfield_name",
+    "label": "Name",
+    "kind": "text",
+    "name": "_systemfield_name",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:_systemfield_email",
+    "label": "Email",
+    "kind": "email",
+    "name": "_systemfield_email",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:_systemfield_resume",
+    "label": "Resume",
+    "kind": "file",
+    "name": "_systemfield_resume",
+    "options": [],
+    "required": true,
+    "placeholder": ""
+  },
+  {
+    "key": "f:phone",
+    "label": "Phone number",
+    "kind": "tel",
+    "name": "phone",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:linkedin",
+    "label": "LinkedIn",
+    "kind": "text",
+    "name": "linkedin",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:why",
+    "label": "Why do you want to join Example Systems?",
+    "kind": "textarea",
+    "name": "why",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:salary",
+    "label": "What are your salary expectations?",
+    "kind": "text",
+    "name": "salary",
+    "options": [],
+    "required": false,
+    "placeholder": ""
+  },
+  {
+    "key": "f:remote",
+    "label": "Are you open to working remotely?",
+    "kind": "radio",
+    "name": "remote",
+    "options": [
+      "Yes",
+      "No"
+    ],
+    "required": false,
+    "placeholder": ""
+  }
+]

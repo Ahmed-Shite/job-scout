@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Platform Engineer - Example Systems (fictional)</title>
+<style>body{font:15px/1.4 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px}
+.f{margin:16px 0}.f>label{display:block;font-weight:600;margin-bottom:4px}input[type=text],input[type=email],input[type=tel],textarea{width:100%;padding:8px;font:inherit;box-sizing:border-box}
+.opt label{font-weight:400;margin-right:12px}</style></head>
+<body>
+<h1>Platform Engineer</h1>
+<p>Example Systems (fictional). Remote.</p>
+<!-- Mimics an Ashby application form (labels and layout only). Fictional. -->
+<form method="post" action="/submitted/ashby" enctype="multipart/form-data">
+  <div class="f"><label for="_systemfield_name">Name</label><input type="text" id="_systemfield_name" name="_systemfield_name" required></div>
+  <div class="f"><label for="_systemfield_email">Email</label><input type="email" id="_systemfield_email" name="_systemfield_email" required></div>
+  <div class="f"><label for="_systemfield_resume">Resume</label><input type="file" id="_systemfield_resume" name="_systemfield_resume" required></div>
+  <div class="f"><label for="phone">Phone number</label><input type="tel" id="phone" name="phone"></div>
+  <div class="f"><label for="linkedin">LinkedIn</label><input type="text" id="linkedin" name="linkedin"></div>
+  <div class="f"><label for="why">Why do you want to join Example Systems?</label><textarea id="why" name="why" rows="5"></textarea></div>
+  <div class="f"><label for="salary">What are your salary expectations?</label><input type="text" id="salary" name="salary"></div>
+  <div class="f" role="radiogroup" aria-labelledby="remote-q"><span id="remote-q" style="font-weight:600;display:block;margin-bottom:4px">Are you open to working remotely?</span>
+    <span class="opt"><label><input type="radio" name="remote" value="Yes"> Yes</label><label><input type="radio" name="remote" value="No"> No</label></span></div>
+  <p><button type="submit">Submit Application</button></p>
+</form>
+</body></html>

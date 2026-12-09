@@ -19,15 +19,17 @@ from job_scout.interfaces import (
     RemoteType,
     SalaryPeriod,
     Source,
+    SourceConfig,
     SourceError,
 )
 from job_scout.sources._http import HttpClient
-from job_scout.sources.himalayas import SOURCE, HimalayasSource, parse
+from job_scout.sources.himalayas import MAX_SEARCH_TERMS, SOURCE, HimalayasSource, parse
 
 Loader = Callable[[str, str], str]
 Handler = Callable[[httpx.Request], httpx.Response]
 TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 API_PATH = "/jobs/api"
+SEARCH_PATH = "/jobs/api/search"
 
 
 def _source(handler: Handler) -> HimalayasSource:
@@ -121,23 +123,85 @@ def test_malformed_items_are_skipped(payload: dict[str, Any]) -> None:
     assert all(isinstance(j, Job) for j in jobs)
 
 
-def test_fetch_one_page_and_respects_limit(
+def _titled(profile: Profile, *titles: str, remote_from: str | None = None) -> Profile:
+    return profile.model_copy(update={"target_titles": list(titles), "remote_from": remote_from})
+
+
+def test_fetch_searches_each_term_once_and_respects_limit(
     payload: dict[str, Any], sample_profile: Profile
 ) -> None:
     requests: list[httpx.Request] = []
-    jobs = _source(_handler(json.dumps(payload), requests=requests)).fetch(sample_profile, 5)
-    api_calls = [r for r in requests if r.url.path == API_PATH]
-    assert len(api_calls) == 1
-    assert api_calls[0].url.params["limit"] == "20"
-    assert api_calls[0].url.params["offset"] == "0"
+    profile = _titled(sample_profile, "UX Designer", "Product Designer")
+    jobs = _source(_handler(json.dumps(payload), requests=requests)).fetch(profile, 5)
+    assert [r.url.path for r in requests] == [SEARCH_PATH, SEARCH_PATH]
+    assert [r.url.params["q"] for r in requests] == ["UX Designer", "Product Designer"]
+    assert all("page" not in r.url.params and "country" not in r.url.params for r in requests)
+    assert len(jobs) == 5
+    assert len({j.job_id for j in jobs}) == 5  # the same payload twice is deduplicated
+
+
+def test_fetch_search_asks_for_the_remote_from_country(
+    payload: dict[str, Any], sample_profile: Profile
+) -> None:
+    requests: list[httpx.Request] = []
+    profile = _titled(sample_profile, "UX Designer", remote_from="MA")
+    _source(_handler(json.dumps(payload), requests=requests)).fetch(profile, 5)
+    assert requests[0].url.params["country"] == "MA"
+
+
+def test_fetch_search_terms_are_capped(payload: dict[str, Any], sample_profile: Profile) -> None:
+    requests: list[httpx.Request] = []
+    profile = _titled(sample_profile, *[f"Title {n}" for n in range(20)])
+    _source(_handler(json.dumps(payload), requests=requests)).fetch(profile, 5)
+    assert len(requests) == MAX_SEARCH_TERMS
+
+
+def _search_then(search: httpx.Response, payload: dict[str, Any], seen: list[str]) -> Handler:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        seen.append(request.url.path)
+        return search if request.url.path == SEARCH_PATH else httpx.Response(200, json=payload)
+
+    return handle
+
+
+def test_fetch_falls_back_to_newest_when_search_is_empty(
+    payload: dict[str, Any], sample_profile: Profile
+) -> None:
+    seen: list[str] = []
+    profile = _titled(sample_profile, "UX Designer")
+    empty = httpx.Response(200, json={"jobs": []})
+    jobs = _source(_search_then(empty, payload, seen)).fetch(profile, 5)
+    assert seen == [SEARCH_PATH, API_PATH]
     assert len(jobs) == 5
 
 
-def test_fetch_pages_are_capped(payload: dict[str, Any], sample_profile: Profile) -> None:
-    requests: list[httpx.Request] = []
-    _source(_handler(json.dumps(payload), requests=requests)).fetch(sample_profile, 1000)
-    api_calls = [r for r in requests if r.url.path == API_PATH]
-    assert [r.url.params["offset"] for r in api_calls] == ["0", "20", "40"]
+def test_fetch_falls_back_to_newest_when_search_fails(
+    payload: dict[str, Any], sample_profile: Profile
+) -> None:
+    seen: list[str] = []
+    profile = _titled(sample_profile, "UX Designer", "UI Designer")
+    jobs = _source(_search_then(httpx.Response(404), payload, seen)).fetch(profile, 5)
+    assert seen == [SEARCH_PATH, API_PATH]  # one failed search, then browse; no second term
+    assert len(jobs) == 5
+
+
+def test_fetch_browse_pages_are_capped(payload: dict[str, Any], sample_profile: Profile) -> None:
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        if request.url.path == SEARCH_PATH:
+            return httpx.Response(200, json={"jobs": []})
+        seen.append(request)
+        return httpx.Response(200, json=payload)
+
+    profile = _titled(sample_profile, "UX Designer")
+    profile = profile.model_copy(update={"sources": {"himalayas": SourceConfig(max_results=1000)}})
+    _source(handle).fetch(profile, 1000)
+    assert [r.url.params["offset"] for r in seen] == ["0", "20", "40"]
 
 
 def test_fetch_empty_feed(sample_profile: Profile) -> None:

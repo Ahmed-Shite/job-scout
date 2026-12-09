@@ -514,10 +514,10 @@ Status as verified live (see `KNOWN_LIMITATIONS.md`). "Default" is
 |---|---|---|---|---|---|
 | `remotive` | `remotive.py` | JSON API | `https://remotive.com/api/remote-jobs`. **One request per run** (Remotive asks for at most about 4 a day); jobs are filtered locally. Attribution required: the digest shows the source name | on | `category: str` |
 | `remoteok` | `remoteok.py` | JSON API | `https://remoteok.com/api` (first element is a legal notice: skipped; keep the link back to the posting) | on | `tags: list[str]` |
-| `weworkremotely` | `weworkremotely.py` | RSS (stdlib `xml.etree.ElementTree`) | `https://weworkremotely.com/remote-jobs.rss` or category feeds | on | `categories: list[str]` (feed slugs) |
+| `weworkremotely` | `weworkremotely.py` | RSS (stdlib `xml.etree.ElementTree`) | `https://weworkremotely.com/remote-jobs.rss` plus the category feeds that fit the search terms (`categories_for`) | on | `categories: list[str]` (read only these feed slugs) |
 | `arbeitnow` | `arbeitnow.py` | JSON API | `https://www.arbeitnow.com/api/job-board-api?page=<n>` | on | `max_pages: int` (default 3) |
-| `jobicy` | `jobicy.py` | JSON API | `https://jobicy.com/api/v2/remote-jobs` (newest postings, one request per run) | on | `geo: str`, `tag: str` |
-| `himalayas` | `himalayas.py` | JSON API | `https://himalayas.app/jobs/api` (newest first, up to 3 pages) | on | |
+| `jobicy` | `jobicy.py` | JSON API | `https://jobicy.com/api/v2/remote-jobs` (`tag=<search term>`, one request per term, at most 3) | on | `geo: str`, `tag: str` (one request with this keyword instead) |
+| `himalayas` | `himalayas.py` | JSON API | `https://himalayas.app/jobs/api/search` (`q=<search term>`, one request per term, at most 8, `country=<remote_from>`); falls back to `/jobs/api` (newest, up to 3 pages) | on | |
 | `jobspy` | `jobspy_source.py` | Library `python-jobspy` (optional extra `jobspy`) | Indeed, LinkedIn and Glassdoor work; Google Jobs returned nothing in testing | **off** (optional extra: `uv sync --extra jobspy`, then `enabled: true`) | `sites: list[str]` (default `["indeed", "linkedin", "google"]`), `hours_old: int` (default `max_job_age_days*24`), `country_indeed: str` (default derived from `country_for`) |
 | `wttj` | `wttj.py` | schema.org `JobPosting` pages | welcometothejungle.com | **off** (site answers HTTP 403 to automated clients) | `language: str` (default `"fr"`) |
 | `rekrute` | `rekrute.py` | HTML (BeautifulSoup, `html.parser`) | rekrute.com job listing search | **off** (HTTP 403, robots.txt disallows) | |
@@ -535,7 +535,11 @@ tags (`normalize.matches_search_terms`: casefolded whole words of 3+ letters,
 minus filler such as "engineer", "developer", "senior"; a term made only of
 filler falls back to the whole phrase). If nothing matches, nothing is
 returned: the hard filter and pre-rank do the fine selection. Jobicy and
-Himalayas return only the newest postings and are not filtered by term.
+Himalayas send each search term to the site's own keyword search (Jobicy's
+answer is loose, so it is filtered the same way afterwards); when the search
+finds nothing they fall back to the newest postings. WWR also reads the
+category feeds whose keywords appear in the search terms, because its main
+feed holds only the newest 100 jobs.
 
 ### 4.6 Source template
 

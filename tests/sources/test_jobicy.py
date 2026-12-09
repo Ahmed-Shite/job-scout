@@ -23,7 +23,7 @@ from job_scout.interfaces import (
     SourceError,
 )
 from job_scout.sources._http import HttpClient
-from job_scout.sources.jobicy import SOURCE, JobicySource, parse
+from job_scout.sources.jobicy import MAX_SEARCH_TERMS, SOURCE, JobicySource, parse
 
 Loader = Callable[[str, str], str]
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -121,17 +121,50 @@ def test_malformed_items_are_skipped(payload: dict[str, Any]) -> None:
     assert all(isinstance(j, Job) for j in jobs)
 
 
-def test_fetch_uses_one_request_and_respects_limit(
+def _calls(requests: list[httpx.Request]) -> list[httpx.Request]:
+    return [r for r in requests if r.url.path == "/api/v2/remote-jobs"]
+
+
+def test_fetch_searches_each_term_and_keeps_only_matches(
     payload: dict[str, Any], profile: Profile
 ) -> None:
     requests: list[httpx.Request] = []
-    jobs = _source(_handler(json.dumps(payload), requests=requests)).fetch(profile, 5)
-    api_calls = [r for r in requests if r.url.path == "/api/v2/remote-jobs"]
-    assert len(api_calls) == 1
-    assert api_calls[0].url.params["count"] == "5"
-    assert "geo" not in api_calls[0].url.params
+    wanted = profile.model_copy(update={"target_titles": ["Sales Manager", "Account Executive"]})
+    jobs = _source(_handler(json.dumps(payload), requests=requests)).fetch(wanted, 50)
+    assert [r.url.params["tag"] for r in _calls(requests)] == ["Sales Manager", "Account Executive"]
+    assert all(r.url.params["count"] == "50" for r in _calls(requests))
+    titles = [j.title for j in jobs]
+    assert "Regional Sales Manager" in titles
+    assert 0 < len(jobs) < 8  # unrelated postings in the loose API answer are dropped
+    assert len(set(titles)) == len(titles)
+
+
+def test_fetch_search_terms_are_capped(payload: dict[str, Any], profile: Profile) -> None:
+    requests: list[httpx.Request] = []
+    many = profile.model_copy(update={"target_titles": [f"Sales {n}" for n in range(9)]})
+    _source(_handler(json.dumps(payload), requests=requests)).fetch(many, 50)
+    assert len(_calls(requests)) == MAX_SEARCH_TERMS
+
+
+def test_fetch_falls_back_to_newest_when_nothing_matches(
+    payload: dict[str, Any], profile: Profile
+) -> None:
+    requests: list[httpx.Request] = []
+    odd = profile.model_copy(update={"target_titles": ["Zeppelin Pilot"]})
+    jobs = _source(_handler(json.dumps(payload), requests=requests)).fetch(odd, 5)
+    assert ["tag" in r.url.params for r in _calls(requests)] == [True, False]
+    assert _calls(requests)[-1].url.params["count"] == "5"
     assert len(jobs) == 5
     assert jobs[0].title == "Regional Sales Manager"
+
+
+def test_fetch_tag_option_makes_one_request(payload: dict[str, Any], profile: Profile) -> None:
+    cfg = SourceConfig(options={"tag": "designer"})
+    configured = profile.model_copy(update={"sources": {"jobicy": cfg}})
+    requests: list[httpx.Request] = []
+    jobs = _source(_handler(json.dumps(payload), requests=requests)).fetch(configured, 5)
+    assert [r.url.params["tag"] for r in _calls(requests)] == ["designer"]
+    assert len(jobs) == 5
 
 
 def test_fetch_passes_geo_option(payload: dict[str, Any], profile: Profile) -> None:

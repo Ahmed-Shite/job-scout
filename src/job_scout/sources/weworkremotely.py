@@ -2,6 +2,8 @@
 
 Each item title reads ``Company: Job title``. The feed has no keyword search,
 so items are kept only when their title or category mentions a search term.
+The main feed holds only the newest 100 jobs, so we also read the category
+feeds that fit the search terms (``_CATEGORY_WORDS``), or ``options.categories``.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from job_scout.interfaces import (
     Job,
     Profile,
     RemoteType,
+    SourceError,
     SourceHealth,
 )
 from job_scout.normalize import html_to_text, infer_country, matches_search_terms, parse_datetime
@@ -28,6 +31,24 @@ FEED_URL = "https://weworkremotely.com/remote-jobs.rss"
 CATEGORY_URL: Final = "https://weworkremotely.com/categories/{slug}.rss"
 SOURCE_NAME = "weworkremotely"
 UNKNOWN_COMPANY = "Unknown company"
+#: Category feed slug -> words that, found in a search term, select that feed.
+_CATEGORY_WORDS: Final[dict[str, tuple[str, ...]]] = {
+    "remote-design-jobs": ("design", "ux", "ui", "creative", "illustrat", "brand"),
+    "remote-front-end-programming-jobs": ("front", "ui", "ux", "react", "javascript", "web"),
+    "remote-back-end-programming-jobs": ("back", "python", "java", "ruby", "php", "golang", "api"),
+    "remote-full-stack-programming-jobs": ("full", "software", "developer", "programmer", "web"),
+    "remote-devops-sysadmin-jobs": ("devops", "sre", "reliability", "cloud", "infrastructure"),
+    "remote-product-jobs": ("product",),
+    "remote-customer-support-jobs": ("support", "customer", "success"),
+    "remote-sales-and-marketing-jobs": ("sales", "marketing", "growth", "seo", "content"),
+    "remote-management-and-finance-jobs": ("finance", "account", "operations", "manager", "hr"),
+}
+
+
+def categories_for(terms: list[str]) -> list[str]:
+    """Category feeds worth reading for these search terms (pure; may be empty)."""
+    text = " ".join(terms).casefold()
+    return [slug for slug, words in _CATEGORY_WORDS.items() if any(w in text for w in words)]
 
 
 def _split_title(raw: str) -> tuple[str, str]:
@@ -108,19 +129,32 @@ class WeWorkRemotelySource:
             self._http = HttpClient(self.name, min_interval_s=1.0)
         return self._http
 
+    def _feed(self, url: str, *, optional: bool) -> list[Job]:
+        """Read one feed. An optional (extra) feed that fails is logged and skipped."""
+        try:
+            return parse(self._client().get_text(url))
+        except SourceError as exc:
+            if not optional:
+                raise
+            logger.warning("category_feed_failed source=%s url=%s error=%s", self.name, url, exc)
+            return []
+
     def fetch(self, profile: Profile, limit: int) -> list[Job]:
-        """Read the main feed (or the configured category feeds), keep matching items."""
+        """Read the main feed plus fitting category feeds, keep matching items."""
         cfg = profile.source_config(self.name)
-        slugs = cfg.options.get("categories")
-        urls = (
-            [CATEGORY_URL.format(slug=slug) for slug in slugs if slug]
-            if isinstance(slugs, list) and slugs
-            else [FEED_URL]
-        )
         terms = profile.search_terms_for(self.name)
+        slugs = cfg.options.get("categories")
+        if isinstance(slugs, list) and slugs:  # explicit choice: only these feeds
+            feeds = [(CATEGORY_URL.format(slug=slug), False) for slug in slugs if slug]
+        else:
+            extra = [(CATEGORY_URL.format(slug=slug), True) for slug in categories_for(terms)]
+            feeds = [(FEED_URL, False), *extra]
         jobs: dict[str, Job] = {}
-        for url in urls:
-            for job in parse(self._client().get_text(url)):
+        for url, optional in feeds:
+            batch = self._feed(url, optional=optional)
+            if optional and not batch:  # a failing or empty extra feed: stop asking for more
+                break
+            for job in batch:
                 if matches_search_terms(f"{job.title} {' '.join(job.tags)}", terms):
                     jobs.setdefault(job.job_id, job)
         return list(jobs.values())[:limit]

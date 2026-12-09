@@ -19,7 +19,12 @@ from job_scout.interfaces import (
     SourceError,
 )
 from job_scout.sources._http import HttpClient
-from job_scout.sources.weworkremotely import SOURCE, WeWorkRemotelySource, parse
+from job_scout.sources.weworkremotely import (
+    SOURCE,
+    WeWorkRemotelySource,
+    categories_for,
+    parse,
+)
 
 TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 
@@ -109,6 +114,40 @@ def test_fetch_uses_category_feeds(feed: str) -> None:
         _profile(["engineer"], categories=["remote-programming-jobs"]), 10
     )
     assert urls == ["https://weworkremotely.com/categories/remote-programming-jobs.rss"]
+
+
+def test_fetch_adds_category_feeds_that_fit_the_search_terms(feed: str) -> None:
+    urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        urls.append(str(request.url))
+        return httpx.Response(200, text=feed)
+
+    WeWorkRemotelySource(http=_client(handler)).fetch(_profile(["Product Designer"]), 10)
+    assert urls == [
+        "https://weworkremotely.com/remote-jobs.rss",
+        "https://weworkremotely.com/categories/remote-design-jobs.rss",
+        "https://weworkremotely.com/categories/remote-product-jobs.rss",
+    ]
+
+
+def test_fetch_survives_a_failing_category_feed_and_stops_asking(feed: str) -> None:
+    urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        urls.append(str(request.url))
+        if "/categories/" in str(request.url):
+            return httpx.Response(404)
+        return httpx.Response(200, text=feed)
+
+    jobs = WeWorkRemotelySource(http=_client(handler)).fetch(_profile(["Product Designer"]), 50)
+    assert len(urls) == 2  # main feed, one failed category, no further category requests
+    main_only = WeWorkRemotelySource(http=_client(lambda _: httpx.Response(200, text=feed)))
+    assert jobs == main_only.fetch(_profile(["Product Designer"]), 50)
+
+
+def test_categories_for_is_empty_for_unknown_terms() -> None:
+    assert categories_for(["Zeppelin Pilot"]) == []
 
 
 def test_fetch_empty_feed_returns_nothing() -> None:

@@ -1,8 +1,10 @@
 """Himalayas public JSON API (https://himalayas.app/jobs/api): remote jobs only.
 
-Keyword search is not used: we page through the newest postings and let the
-pipeline's filters do the rest. Each request asks for one page of ``PAGE_SIZE``
-jobs, at most ``MAX_PAGES`` pages per run.
+Each of the profile's search terms is sent to the keyword search endpoint
+(``/jobs/api/search``): one request per term, first page only (the site's
+robots.txt disallows paged ``/jobs`` URLs), at most ``MAX_SEARCH_TERMS`` per run.
+With ``remote_from`` set, the search asks only for jobs open to that country. If
+the search fails or finds nothing, we fall back to the newest postings.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from job_scout.interfaces import (
     Profile,
     RemoteType,
     SalaryPeriod,
+    SourceError,
     SourceHealth,
 )
 from job_scout.normalize import (
@@ -30,8 +33,10 @@ from job_scout.sources._http import HttpClient
 logger = logging.getLogger(__name__)
 
 API_URL = "https://himalayas.app/jobs/api"
+SEARCH_URL = "https://himalayas.app/jobs/api/search"
 PAGE_SIZE = 20
 MAX_PAGES = 3
+MAX_SEARCH_TERMS = 8  # one search request per term
 _PERIODS: dict[str, SalaryPeriod] = {
     "annual": SalaryPeriod.YEAR,
     "monthly": SalaryPeriod.MONTH,
@@ -111,9 +116,22 @@ class HimalayasSource:
         params: dict[str, str | int] = {"limit": limit, "offset": offset}
         return parse(self._client().get_json(API_URL, params=params))
 
-    def fetch(self, profile: Profile, limit: int) -> list[Job]:
-        """Fetch at most ``limit`` recent remote jobs, paging newest first."""
-        want = min(limit, profile.source_config(self.name).max_results)
+    def _search(self, profile: Profile) -> list[Job]:
+        """One keyword search per term; deduplicated. Empty when the search fails."""
+        found: dict[str, Job] = {}
+        try:
+            for term in profile.search_terms_for(self.name)[:MAX_SEARCH_TERMS]:
+                params: dict[str, str | int] = {"q": term}
+                if profile.remote_from:
+                    params["country"] = profile.remote_from
+                for job in parse(self._client().get_json(SEARCH_URL, params=params)):
+                    found.setdefault(job.job_id, job)
+        except SourceError as exc:
+            logger.warning("search_failed source=%s error=%s", self.name, exc)
+        return list(found.values())
+
+    def _browse(self, want: int) -> list[Job]:
+        """The newest postings, with no keyword (fallback when search finds nothing)."""
         jobs: list[Job] = []
         for page in range(MAX_PAGES):
             if len(jobs) >= want:
@@ -122,6 +140,12 @@ class HimalayasSource:
             if not batch:
                 break
             jobs.extend(batch)
+        return jobs
+
+    def fetch(self, profile: Profile, limit: int) -> list[Job]:
+        """Fetch at most ``limit`` remote jobs matching the profile's search terms."""
+        want = min(limit, profile.source_config(self.name).max_results)
+        jobs = self._search(profile) or self._browse(want)
         return jobs[:want]
 
     def health_check(self) -> SourceHealth:
